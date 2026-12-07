@@ -274,6 +274,34 @@ describe("barriers and verdict", () => {
     );
   });
 
+  test("C2 barrier key does not depend on the display title", () => {
+    const c2 = (title: string, ev: Finding["evidence"]): Finding => ({
+      ...finding("C2", "death-cause-likely", title),
+      evidence: ev,
+    });
+    const keyOf = (f: Finding): string | undefined =>
+      synthetic([f]).barriers.find((b) => b.id === "C2")?.key;
+    // Evidence value present: key stays byte-identical to the old format.
+    const withValue = [
+      { file: ".kiro/steering/tech.md", line: 4, value: "Node 14" },
+    ];
+    assert.equal(
+      keyOf(c2("(a) Node 14 が矛盾", withValue)),
+      "C2:.kiro/steering/tech.md:a:Node 14",
+    );
+    assert.equal(
+      keyOf(c2("(a) reworded title", withValue)),
+      keyOf(c2("(a) Node 14 が矛盾", withValue)),
+    );
+    // No evidence value: the key must not use the title either.
+    const noValue = [{ file: ".kiro/steering/tech.md", line: 4 }];
+    const k1 = keyOf(c2("(b) 元のタイトル", noValue));
+    const k2 = keyOf(c2("(b) 言い換えたタイトル", noValue));
+    assert.ok(k1 !== undefined);
+    assert.equal(k1, k2);
+    assert.ok(!k1.includes("タイトル"));
+  });
+
   test("C2 in a section that also carries rules stays a human decision", () => {
     const a = run({
       "package.json": PKG,

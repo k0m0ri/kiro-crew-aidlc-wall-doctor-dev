@@ -226,8 +226,11 @@ function deriveBarriers(
         if (e === undefined || e.file === "package.json") break;
         const file = e.file ?? "(steering)";
         const probe = /^\(([abc])\)/.exec(f.title)?.[1] ?? "?";
+        // Key parts are structural only. Without an evidence value, fall back
+        // to the evidence line position, never to the display title.
+        const ident = e.value ?? `line:${e.line ?? "?"}`;
         add({
-          key: `C2:${file}:${probe}:${e.value ?? f.title}`,
+          key: `C2:${file}:${probe}:${ident}`,
           id: "C2",
           title: f.title,
           asset: file,
