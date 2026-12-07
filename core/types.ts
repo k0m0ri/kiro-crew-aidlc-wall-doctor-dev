@@ -1,3 +1,5 @@
+import type { BarrierReason } from "./reasons.ts";
+
 export type Axis = "requirements" | "conventions" | "harness" | "architecture";
 
 /**
@@ -34,6 +36,12 @@ export interface Finding {
    * the display title.
    */
   probe?: "a" | "b" | "c";
+  /**
+   * The title as a language-neutral reason (core/reasons.ts), set where a
+   * finding's title travels on as a barrier title or an unconfirmed message
+   * (C2 probes, H4, A2). When set, `title` is `reasonText(reason)`.
+   */
+  reason?: BarrierReason;
 }
 
 /**

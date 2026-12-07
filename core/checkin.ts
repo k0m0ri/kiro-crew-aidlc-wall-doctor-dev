@@ -4,8 +4,9 @@
  * Writer: `npm run record-checkin -- <target>`, which the wall-doctor Bot's
  * worker runs once per watched project at each weekly check-in. It runs the
  * same read-only adoption evaluation as the treat dry run and stores the
- * exact `wall-doctor/diagnosis-result@1` object that diagnosisResultLine()
- * prints, wrapped in a `wall-doctor/checkin@1` record:
+ * exact `wall-doctor/diagnosis-result@2` object that diagnosisResultLine()
+ * prints, wrapped in a `wall-doctor/checkin@1` record (records written before
+ * Issue #4 hold a `@1` object and stay readable):
  *
  *   checkins/<projectKey>/<generatedAt as YYYYMMDDTHHMMSSZ>.json
  *
@@ -57,9 +58,19 @@ import type { AdoptionResult } from "./adoption.ts";
 import {
   DIAGNOSIS_MARKER,
   DIAGNOSIS_SCHEMA,
+  DIAGNOSIS_SCHEMA_V1,
   diagnosisResultLine,
 } from "./treat-cli.ts";
-import type { DiagnosisResultJson } from "./treat-cli.ts";
+import type {
+  DiagnosisResultJson,
+  DiagnosisResultJsonV1,
+} from "./treat-cli.ts";
+import {
+  isBarrierReason,
+  isUnconfirmedReason,
+  isVerdictReason,
+  parseReasonIn,
+} from "./reasons.ts";
 import { openRepo } from "./repo.ts";
 import {
   MAX_RULES_HISTORY,
@@ -140,6 +151,9 @@ export const MAX_CHECKIN_PROJECTS = 200;
 
 const CHECKINS_NAME = /^checkins$/;
 
+/** A diagnosis as a check-in record stores it: @2 since Issue #4, @1 before. */
+export type StoredDiagnosis = DiagnosisResultJson | DiagnosisResultJsonV1;
+
 export interface CheckinRecord {
   schema: typeof CHECKIN_SCHEMA;
   source: typeof CHECKIN_SOURCE;
@@ -147,8 +161,8 @@ export interface CheckinRecord {
   projectKey: string;
   /** When the record was written. */
   recordedAt: string;
-  /** Exactly the JSON of the WALL_DOCTOR_DIAGNOSIS line. */
-  diagnosis: DiagnosisResultJson;
+  /** Exactly the JSON of the WALL_DOCTOR_DIAGNOSIS line (@1 in records written before Issue #4). */
+  diagnosis: StoredDiagnosis;
   /** The rules manifest as of recording (Issue #121); absent in older records. */
   rules?: RulesManifest;
 }
@@ -195,17 +209,20 @@ const isStrs = (v: unknown): v is string[] =>
 
 /**
  * A diagnosis object, rebuilt from its known fields, or null unless it matches
- * wall-doctor/diagnosis-result@1 exactly (the same rule as the dashboard's
- * parseDiagnosisLine, plus a toISOString-shaped generatedAt).
+ * wall-doctor/diagnosis-result@2 exactly, or @1 exactly (records written before
+ * Issue #4): the same rule as the dashboard's parseDiagnosisLine, plus a
+ * toISOString-shaped generatedAt. Every @2 reason must be a known code with
+ * exactly its parameters.
  */
-export function validateDiagnosis(v: unknown): DiagnosisResultJson | null {
+export function validateDiagnosis(v: unknown): StoredDiagnosis | null {
   if (!isObj(v)) return null;
+  const v1 = v.schema === DIAGNOSIS_SCHEMA_V1;
+  if (!v1 && v.schema !== DIAGNOSIS_SCHEMA) return null;
   const base = v.baseline;
   const c = v.counts;
   const byKind = v.barriersByKind;
   const aidlc = v.aidlc;
   if (
-    v.schema !== DIAGNOSIS_SCHEMA ||
     typeof v.target !== "string" ||
     typeof v.targetName !== "string" ||
     typeof v.verdictKey !== "string" ||
@@ -221,55 +238,109 @@ export function validateDiagnosis(v: unknown): DiagnosisResultJson | null {
     !Object.values(byKind).every(isCount) ||
     !Array.isArray(v.barriers) ||
     !Array.isArray(v.unconfirmedTarget) ||
-    !isStrs(v.verdictReasons) ||
+    !Array.isArray(v.verdictReasons) ||
     !isObj(aidlc) ||
     typeof aidlc.present !== "boolean" ||
     !isStrs(aidlc.versions) ||
     !isIsoTimestamp(v.generatedAt)
   )
     return null;
-  const barriers: DiagnosisResultJson["barriers"] = [];
-  for (const b of v.barriers) {
-    if (
-      !isObj(b) ||
-      typeof b.key !== "string" ||
-      typeof b.id !== "string" ||
-      typeof b.title !== "string" ||
-      (b.asset !== undefined && typeof b.asset !== "string") ||
-      (b.remediation !== "auto" && b.remediation !== "human")
-    )
-      return null;
-    barriers.push({
-      key: b.key,
-      id: b.id,
-      title: b.title,
-      ...(typeof b.asset === "string" ? { asset: b.asset } : {}),
-      remediation: b.remediation,
-    } as DiagnosisResultJson["barriers"][number]);
-  }
-  const unconfirmed: DiagnosisResultJson["unconfirmedTarget"] = [];
-  for (const u of v.unconfirmedTarget) {
-    if (!isObj(u) || typeof u.message !== "string" || !isStrs(u.assets))
-      return null;
-    unconfirmed.push({ message: u.message, assets: [...u.assets] });
-  }
-  return {
-    schema: DIAGNOSIS_SCHEMA,
+  const common = {
     target: v.target,
     targetName: v.targetName,
     verdictKey: v.verdictKey as DiagnosisResultJson["verdictKey"],
-    provisional: true,
-    evaluation: "static",
+    provisional: true as const,
+    evaluation: "static" as const,
     baseline: { version: base.version, harness: base.harness },
     counts: Object.fromEntries(
       COUNT_KEYS.map((k) => [k, c[k]]),
     ) as unknown as DiagnosisResultJson["counts"],
     barriersByKind: { ...(byKind as Record<string, number>) },
-    barriers,
-    unconfirmedTarget: unconfirmed,
-    verdictReasons: [...v.verdictReasons],
+  };
+  const tail = {
     aidlc: { present: aidlc.present, versions: [...aidlc.versions] },
     generatedAt: v.generatedAt,
+  };
+  const barrierBase = (b: unknown) =>
+    isObj(b) &&
+    typeof b.key === "string" &&
+    typeof b.id === "string" &&
+    (b.asset === undefined || typeof b.asset === "string") &&
+    (b.remediation === "auto" || b.remediation === "human")
+      ? {
+          key: b.key,
+          id: b.id,
+          asset: b.asset as string | undefined,
+          remediation: b.remediation as "auto" | "human",
+        }
+      : null;
+  const withAsset = (asset: string | undefined) =>
+    asset !== undefined ? { asset } : {};
+
+  if (v1) {
+    if (!isStrs(v.verdictReasons)) return null;
+    const barriers: DiagnosisResultJsonV1["barriers"] = [];
+    for (const b of v.barriers) {
+      const x = barrierBase(b);
+      if (!x || !isObj(b) || typeof b.title !== "string") return null;
+      barriers.push({
+        key: x.key,
+        id: x.id,
+        title: b.title,
+        ...withAsset(x.asset),
+        remediation: x.remediation,
+      });
+    }
+    const unconfirmed: DiagnosisResultJsonV1["unconfirmedTarget"] = [];
+    for (const u of v.unconfirmedTarget) {
+      if (!isObj(u) || typeof u.message !== "string" || !isStrs(u.assets))
+        return null;
+      unconfirmed.push({ message: u.message, assets: [...u.assets] });
+    }
+    return {
+      schema: DIAGNOSIS_SCHEMA_V1,
+      ...common,
+      barriers,
+      unconfirmedTarget: unconfirmed,
+      verdictReasons: [...v.verdictReasons],
+      ...tail,
+    };
+  }
+
+  const barriers: DiagnosisResultJson["barriers"] = [];
+  for (const b of v.barriers) {
+    const x = barrierBase(b);
+    const reason = isObj(b) ? parseReasonIn(b.reason, isBarrierReason) : null;
+    if (!x || !reason) return null;
+    barriers.push({
+      key: x.key,
+      id: x.id,
+      reason,
+      ...withAsset(x.asset),
+      remediation: x.remediation,
+    });
+  }
+  const unconfirmed: DiagnosisResultJson["unconfirmedTarget"] = [];
+  for (const u of v.unconfirmedTarget) {
+    const reason = isObj(u)
+      ? parseReasonIn(u.reason, isUnconfirmedReason)
+      : null;
+    if (!isObj(u) || !reason || !isStrs(u.assets)) return null;
+    unconfirmed.push({ reason, assets: [...u.assets] });
+  }
+  const reasons: DiagnosisResultJson["verdictReasons"] = [];
+  for (const r of v.verdictReasons) {
+    const reason = parseReasonIn(r, isVerdictReason);
+    if (!reason) return null;
+    reasons.push(reason);
+  }
+  return {
+    schema: DIAGNOSIS_SCHEMA,
+    ...common,
+    barriers,
+    unconfirmedTarget: unconfirmed,
+    verdictReasons: reasons,
+    ...tail,
   };
 }
 

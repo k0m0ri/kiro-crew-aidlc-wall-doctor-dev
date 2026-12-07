@@ -1,6 +1,7 @@
 import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { clip, isRecord, iterLines, parseJson } from "../repo.ts";
 import type { Repo } from "../repo.ts";
+import { reason, reasonText } from "../reasons.ts";
 import type { Evidence, Finding } from "../types.ts";
 
 const AXIS = "conventions" as const;
@@ -597,12 +598,18 @@ export function checkC2(repo: Repo): Finding[] {
       nodeMentioned = true;
       if (!nodeReal) continue;
       if (!nodeClaimOk(nodeReal, claimed)) {
+        const r = reason("c2.node-mismatch", {
+          scope: lineLabel(e),
+          claimed: String(claimed),
+          actual: nodeReal.value,
+        });
         findings.push({
           axis: AXIS,
           id: "C2",
           severity: "death-cause-likely",
           probe: "a",
-          title: `(a) ${lineLabel(e)} の Node ${claimed} が実態（${nodeReal.value}）と矛盾`,
+          reason: r,
+          title: reasonText(r),
           meaning,
           evidence: [
             ...placesEvidence(e, clip(e.text)),
@@ -624,15 +631,20 @@ export function checkC2(repo: Repo): Finding[] {
   for (const e of lines) {
     const claim = extractModuleClaim(e.text);
     if (claim === undefined) continue;
-    const cjs = claim === "commonjs";
     moduleMentioned = true;
     if (claim !== reality) {
+      const r = reason("c2.module-mismatch", {
+        scope: lineLabel(e),
+        claimed: claim,
+        actual: reality,
+      });
       findings.push({
         axis: AXIS,
         id: "C2",
         severity: "death-cause-likely",
         probe: "b",
-        title: `(b) ${lineLabel(e)} は ${cjs ? "CommonJS" : "ESM"} と記述しているが実態は ${reality === "esm" ? "ESM" : "CommonJS"}`,
+        reason: r,
+        title: reasonText(r),
         meaning,
         evidence: [
           ...placesEvidence(e, clip(e.text)),
@@ -660,12 +672,18 @@ export function checkC2(repo: Repo): Finding[] {
       if (!claimed.includes(f.name)) continue;
       tfMentioned = true;
       if (used.length > 0 && !used.some((u) => u.name === f.name)) {
+        const r = reason("c2.test-framework-mismatch", {
+          scope: lineLabel(e),
+          claimed: f.name,
+          used: used.map((u) => u.name),
+        });
         findings.push({
           axis: AXIS,
           id: "C2",
           severity: "death-cause-likely",
           probe: "c",
-          title: `(c) ${lineLabel(e)} は ${f.name} を挙げているが、依存は ${used.map((u) => u.name).join(", ")}`,
+          reason: r,
+          title: reasonText(r),
           meaning,
           evidence: [
             ...placesEvidence(e, clip(e.text)),

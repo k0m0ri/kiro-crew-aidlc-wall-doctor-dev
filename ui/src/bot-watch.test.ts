@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { pinnedScaffoldHash } from "./bot-watch.ts";
 import { createGateway, GATEWAY_PATHS, type ApiClient } from "./gateway.ts";
 import {
   CHECKIN_SCHEMA,
@@ -62,6 +63,7 @@ const T0 = new Date("2026-11-23T01:00:00.000Z");
 
 const DX = (target: string, generatedAt: string) =>
   ({
+    schema: DIAGNOSIS_SCHEMA,
     target,
     targetName: target.split("/").at(-1)!,
     verdictKey: "conditional",
@@ -77,10 +79,18 @@ const DX = (target: string, generatedAt: string) =>
     },
     barriersByKind: { R3: 1 },
     barriers: [
-      { key: "R3:x", id: "R3", title: "TBD left", remediation: "human" },
+      {
+        key: "R3:x",
+        id: "R3",
+        reason: {
+          code: "r3.unresolved-markers",
+          params: { file: ".kiro/steering/p.md", count: 1 },
+        },
+        remediation: "human",
+      },
     ],
     unconfirmedTarget: [],
-    verdictReasons: ["provisional"],
+    verdictReasons: [{ code: "verdict.provisional", params: {} }],
     aidlc: { present: false, versions: [] },
     generatedAt,
   }) satisfies LiveDiagnosis;
@@ -344,6 +354,7 @@ test("Check for Bot results: one session, one approval card, adopted into the le
   assert.equal(sessionsStarted(h.posts), 1);
   const s = b.getState();
   assert.equal(s.checkins.phase, "done");
+  assert.equal(s.checkins.scaffoldHash, pinnedScaffoldHash("list-checkins"));
   assert.equal(s.ledger.length, 2);
   assert.deepEqual(
     ledger.load().map((e) => e.id),

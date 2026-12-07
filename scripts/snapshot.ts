@@ -224,6 +224,8 @@ export const ENGINE_PATHS = [
   "core/checks/",
   "core/evaluation.ts",
   "core/adoption.ts",
+  // The engine's wording of every reason code (Issue #4).
+  "core/reasons.ts",
   "core/inventory.ts",
   "core/run.ts",
   "core/repo.ts",

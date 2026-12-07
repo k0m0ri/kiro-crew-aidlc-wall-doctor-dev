@@ -57,7 +57,7 @@ function declared(path: string): boolean {
 
 const diagnosisLine = () =>
   `${DIAGNOSIS_MARKER} ${JSON.stringify({
-    schema: "wall-doctor/diagnosis-result@1",
+    schema: "wall-doctor/diagnosis-result@2",
     target: CFG.target,
     targetName: "dead-memo-cli",
     verdictKey: "conditional",
@@ -73,10 +73,18 @@ const diagnosisLine = () =>
     },
     barriersByKind: { R1: 1 },
     barriers: [
-      { key: "R1:a", id: "R1", title: "rename miss", remediation: "auto" },
+      {
+        key: "R1:a",
+        id: "R1",
+        reason: {
+          code: "c2.node-mismatch",
+          params: { scope: "steering", claimed: "16", actual: "20" },
+        },
+        remediation: "auto",
+      },
     ],
     unconfirmedTarget: [],
-    verdictReasons: ["provisional"],
+    verdictReasons: [{ code: "verdict.provisional", params: {} }],
     aidlc: { present: false, versions: [] },
     generatedAt: "2026-11-22T05:59:00.000Z",
   })}`;

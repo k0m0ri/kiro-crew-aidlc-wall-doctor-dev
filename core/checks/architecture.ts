@@ -1,6 +1,8 @@
 import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { isRecord, parseJson } from "../repo.ts";
 import type { Repo } from "../repo.ts";
+import { reason, reasonText, STACK_DIMENSION_LABEL } from "../reasons.ts";
+import type { StackDimension } from "../reasons.ts";
 import type { Evidence, Finding, Severity } from "../types.ts";
 
 const AXIS = "architecture" as const;
@@ -201,12 +203,9 @@ function measureStack(repo: Repo, u: Unit): Stack {
   };
 }
 
-const DIMENSIONS: { key: keyof Stack; label: string }[] = [
-  { key: "module", label: "モジュール方式(type)" },
-  { key: "test", label: "テストFW" },
-  { key: "typescript", label: "TypeScript" },
-  { key: "lint", label: "Lint" },
-];
+const DIMENSIONS: { key: keyof Stack & StackDimension; label: string }[] = (
+  ["module", "test", "typescript", "lint"] as const
+).map((key) => ({ key, label: STACK_DIMENSION_LABEL[key] }));
 
 /** A2: stack divergence between units. */
 function checkA2(repo: Repo, u: Units): Finding {
@@ -227,11 +226,27 @@ function checkA2(repo: Repo, u: Units): Finding {
       : diverged.length === 1
         ? "sign"
         : "info";
-  const title =
-    diverged.length === 0
-      ? "ユニット間でスタックは揃っている"
-      : `ユニット間のスタック乖離 ${diverged.length} 次元（${diverged.map((d) => d.label).join("、")}）`;
-  return { axis: AXIS, id: "A2", severity, title, meaning: M2, evidence };
+  if (diverged.length === 0)
+    return {
+      axis: AXIS,
+      id: "A2",
+      severity,
+      title: "ユニット間でスタックは揃っている",
+      meaning: M2,
+      evidence,
+    };
+  const r = reason("a2.stack-divergence", {
+    dimensions: diverged.map((d) => d.key),
+  });
+  return {
+    axis: AXIS,
+    id: "A2",
+    severity,
+    reason: r,
+    title: reasonText(r),
+    meaning: M2,
+    evidence,
+  };
 }
 
 const DUP_KINDS: { kind: string; stems: string[] }[] = [

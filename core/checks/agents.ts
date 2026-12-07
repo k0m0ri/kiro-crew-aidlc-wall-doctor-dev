@@ -94,6 +94,8 @@ export interface CrewManifest {
   state: ManifestState;
   /** Why the manifest could not be resolved (unreadable / broken / bad-agents). */
   error?: string;
+  /** state "broken": the JSON parser's message. */
+  parseError?: string;
   /** Declared entries that resolve to a file in the repository. */
   declared: string[];
   /** Declared entries that were not read, with the reason. */
@@ -201,6 +203,7 @@ export function readCrewManifest(repo: Repo): CrewManifest {
       ? {
           state: "broken",
           error: `app.json が JSON として parse できない（${r.error}）`,
+          parseError: r.error,
           ...none,
         }
       : { state: "no-agents", ...none };

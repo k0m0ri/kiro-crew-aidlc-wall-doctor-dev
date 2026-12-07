@@ -16,6 +16,8 @@
 // dark surface. Every pair is listed in HALLOWEEN_PAIRS and its contrast is
 // checked by theme.test.ts.
 
+import type { Messages } from "./i18n/types.ts";
+
 export type ThemeName = "standard" | "halloween";
 
 export const THEME_STORE_KEY = "kiro-crew-aidlc-wall-doctor.theme.v1";
@@ -529,9 +531,12 @@ ${CARD_MOTIF_CSS}
 export function ThemeToggle({
   theme,
   onChange,
+  labels,
 }: {
   theme: ThemeName;
   onChange: (theme: ThemeName) => void;
+  /** The page's catalog entry (ui/src/i18n). */
+  labels: Messages["theme"];
 }) {
   const option = (t: ThemeName, label: string) => (
     <button
@@ -545,11 +550,11 @@ export function ThemeToggle({
     </button>
   );
   return (
-    <div className="wd-theme" role="group" aria-label="Theme">
-      <span aria-hidden="true">Theme:</span>
+    <div className="wd-theme" role="group" aria-label={labels.group}>
+      <span aria-hidden="true">{labels.label}</span>
       <span className="wd-theme-seg" data-testid="theme-toggle">
-        {option("standard", "Standard")}
-        {option("halloween", "Halloween")}
+        {option("standard", labels.standard)}
+        {option("halloween", labels.halloween)}
       </span>
     </div>
   );

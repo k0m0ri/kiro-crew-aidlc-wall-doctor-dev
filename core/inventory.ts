@@ -12,6 +12,8 @@
 import { AGENTS_DIR, APP_MANIFEST, discoverAgents } from "./checks/agents.ts";
 import type { AgentDefinition } from "./checks/agents.ts";
 import { parseTasks } from "./checks/requirements.ts";
+import { reason, reasonText } from "./reasons.ts";
+import type { UnconfirmedReason } from "./reasons.ts";
 import { isRecord, iterLines, parseJson } from "./repo.ts";
 import type { Repo } from "./repo.ts";
 import { TECH_MD, splitTechSections } from "./treat.ts";
@@ -54,7 +56,7 @@ export interface Confidence {
   /** Tool-side unknowns (same for every repository). */
   tool: string[];
   /** Target-specific unknowns (the asset cannot be read, no basis to judge). */
-  target: string[];
+  target: UnconfirmedReason[];
 }
 
 export interface SpecInfo {
@@ -145,7 +147,10 @@ export const TOOL_SENSORS =
 export const TOOL_DENY =
   "deny 設定と AI-DLC ガードの競合挙動は公式明文なし（競合候補）";
 
-function conf(tool: string[] = [], target: string[] = []): Confidence {
+function conf(
+  tool: string[] = [],
+  target: UnconfirmedReason[] = [],
+): Confidence {
   return {
     level:
       target.length > 0
@@ -291,7 +296,7 @@ function markdownSections(
         kind,
         receptacle: "none",
         state: "unconfirmed",
-        confidence: conf([], ["ファイルを読めない"]),
+        confidence: conf([], [reason("unconfirmed.unreadable-file")]),
       }),
     ];
   }
@@ -473,7 +478,7 @@ interface ParsedHooks {
   path: string;
   entries?: HookEntry[];
   /** Why the file could not be interpreted (undefined when it was). */
-  error?: string;
+  error?: UnconfirmedReason;
 }
 
 function readHooks(
@@ -482,12 +487,14 @@ function readHooks(
   flavor: "kiro" | "claude",
 ): ParsedHooks {
   const text = repo.read(path);
-  if (text === undefined) return { path, error: "ファイルを読めない" };
+  if (text === undefined)
+    return { path, error: reason("unconfirmed.unreadable-file") };
   const parsed = parseJson(text);
-  if (!parsed.ok) return { path, error: "JSON として parse できない" };
+  if (!parsed.ok)
+    return { path, error: reason("unconfirmed.json-unparseable") };
   const entries = parseHooks(parsed.value, flavor);
   if (entries === undefined)
-    return { path, error: "hooks の形式を解釈できない" };
+    return { path, error: reason("unconfirmed.hooks-format") };
   return { path, entries };
 }
 
@@ -533,7 +540,7 @@ function hookAssets(
           state: "ready",
           detail: [
             p.error !== undefined
-              ? `${p.error}。${claudeNote}`
+              ? `${reasonText(p.error)}。${claudeNote}`
               : "hooks の定義なし（permissions など hooks 以外の設定のみ）",
           ],
         }),
@@ -559,7 +566,10 @@ function hookAssets(
         kind,
         receptacle: "none",
         state: "unconfirmed",
-        confidence: conf([], [p.error ?? "解釈できない"]),
+        confidence: conf(
+          [],
+          [p.error ?? reason("unconfirmed.uninterpretable")],
+        ),
         findings: idsOf(h3All),
       }),
     ];
@@ -591,7 +601,7 @@ function hookAssets(
         ...base,
         receptacle: "none",
         state: "unconfirmed",
-        confidence: conf([], ["hook の action を解釈できない"]),
+        confidence: conf([], [reason("unconfirmed.hook-action")]),
         detail: h3Detail,
       });
     if (e.kind === "prompt")
@@ -705,7 +715,7 @@ function agentAsset(
       ...base,
       receptacle: "none",
       state: "unconfirmed",
-      confidence: conf(tool, ["エージェント定義のファイルを読めない"]),
+      confidence: conf(tool, [reason("unconfirmed.agent-unreadable")]),
       findings: ["H1"],
       detail: [...where, "読めないため、作り直すか破棄するかを判断できない"],
     });
@@ -970,7 +980,13 @@ export function buildInventory(
         confidence: conf(
           [],
           [
-            `${manifest.error ?? "app.json を解決できない"}。Crew app のエージェント定義を特定できない`,
+            manifest.state === "unreadable"
+              ? reason("unconfirmed.crew-manifest-unreadable")
+              : manifest.state === "broken"
+                ? reason("unconfirmed.crew-manifest-unparseable", {
+                    error: manifest.parseError ?? "",
+                  })
+                : reason("unconfirmed.crew-manifest-bad-agents"),
           ],
         ),
         findings: ["H1"],
@@ -1005,10 +1021,13 @@ export function buildInventory(
     // sign: only unverifiable (absolute path / PATH command) or unreadable.
     const dead = mine.filter((f) => f.severity === "death-cause-likely");
     const unverifiable = mine.filter((f) => f.severity === "sign");
-    const target = unverifiable.map((f) =>
-      /parseできない/.test(f.title)
-        ? "JSON として parse できない（MCP の有無と無関係に読めない）"
-        : `${f.title}（このリポジトリ内では検証できない）`,
+    // From the findings' structured reasons, never from their titles.
+    const target = unverifiable.map(({ reason: r }): UnconfirmedReason =>
+      r?.code === "h4.mcp-command-missing"
+        ? reason("unconfirmed.mcp-command-unverifiable", {
+            server: r.params.server,
+          })
+        : reason("unconfirmed.settings-unparseable"),
     );
     out.push(
       mkAsset({

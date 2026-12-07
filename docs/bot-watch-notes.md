@@ -91,7 +91,7 @@ Run by the Bot's worker in the Wall Doctor checkout, once per watched project pe
 
   ```json
   { "schema": "wall-doctor/checkin@1", "source": "bot-checkin", "projectKey": "…", "recordedAt": "…",
-    "diagnosis": { /* exactly wall-doctor/diagnosis-result@1 */ },
+    "diagnosis": { /* exactly wall-doctor/diagnosis-result@2 (@1 in records written before Issue #4) */ },
     "rules": { /* wall-doctor/rules-manifest@1, optional (Issue #121) */ } }
   ```
 

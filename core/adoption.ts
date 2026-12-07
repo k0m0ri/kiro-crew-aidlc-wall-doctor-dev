@@ -33,6 +33,12 @@ import type {
   DisplayClass,
   InventoryAsset,
 } from "./inventory.ts";
+import { reason, reasonText } from "./reasons.ts";
+import type {
+  BarrierReason,
+  UnconfirmedReason,
+  VerdictReason,
+} from "./reasons.ts";
 import { openRepo } from "./repo.ts";
 import type { Repo } from "./repo.ts";
 import { runDiagnosis } from "./run.ts";
@@ -52,8 +58,7 @@ export const ADOPTION_VERDICT_LABEL: Record<AdoptionVerdictKey, string> = {
   "not-feasible": "まだ無理",
   undeterminable: "判定不能",
 };
-export const PROVISIONAL_NOTE =
-  "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない";
+export const PROVISIONAL_NOTE = reasonText(reason("verdict.provisional"));
 
 export interface Barrier {
   /**
@@ -67,9 +72,12 @@ export interface Barrier {
   key: string;
   /** Source check id: one of BARRIER_KINDS (C2, C3, R3, H4, A2). */
   id: string;
+  /** The engine's wording of `reason` (reasonText). */
   title: string;
   asset?: string;
   remediation: "auto" | "human";
+  /** The title as a language-neutral reason (what diagnosis-result@2 carries). */
+  reason: BarrierReason;
 }
 
 /** Barrier taxonomy: the source check ids deriveBarriers can emit (in display order). */
@@ -88,7 +96,9 @@ const isBarrierKind = (id: string): id is BarrierKind =>
   (BARRIER_KINDS as readonly string[]).includes(id);
 
 /** Counts barriers by kind. Throws on an id outside BARRIER_KINDS (taxonomy drift). */
-export function countBarriers(barriers: readonly Barrier[]): BarrierCounts {
+export function countBarriers(
+  barriers: readonly Omit<Barrier, "reason">[],
+): BarrierCounts {
   const byKind = Object.fromEntries(BARRIER_KINDS.map((k) => [k, 0])) as Record<
     BarrierKind,
     number
@@ -117,11 +127,19 @@ export interface LostItem {
   notes: string[];
 }
 
-export interface UnconfirmedItem {
-  scope: "tool" | "target";
-  message: string;
-  assets: string[];
-}
+/**
+ * An unknown. Target-specific ones carry their language-neutral reason
+ * (diagnosis-result@2 emits them); `message` is its engine wording. Tool-side
+ * ones are the same notes for every repository and stay engine text.
+ */
+export type UnconfirmedItem =
+  | {
+      scope: "target";
+      message: string;
+      assets: string[];
+      reason: UnconfirmedReason;
+    }
+  | { scope: "tool"; message: string; assets: string[] };
 
 export interface AuxiliaryItem {
   id: string;
@@ -135,7 +153,10 @@ export interface AdoptionVerdict {
   label: string;
   /** Always true: this is a static evaluation, not a measurement. */
   provisional: true;
+  /** The engine's wording of `reasonCodes`, one line each (reasonText). */
   reasons: string[];
+  /** The reasons, language-neutral (what diagnosis-result@2 carries). */
+  reasonCodes: VerdictReason[];
 }
 
 export interface AdoptionCounts {
@@ -186,6 +207,20 @@ function c2Statement(findings: readonly Finding[]): string | undefined {
   if (c2.every((f) => f.severity === "no-material"))
     return `${C2_PROBES}は判定材料が無く検査できなかった`;
   return `${C2_PROBES}に矛盾なし。検査範囲外の記述が新しい/古いかは判定していない`;
+}
+
+/**
+ * The structured reason a barrier-producing finding carries (set by its
+ * check). A finding without one, or with another check's reason, is an engine
+ * defect: the barrier title would have no language-neutral form.
+ */
+function barrierReason(f: Finding, family: string): BarrierReason {
+  const r = f.reason;
+  if (r === undefined || !r.code.startsWith(family))
+    throw new Error(
+      `${f.id} finding has no ${family}* reason (title: ${f.title})`,
+    );
+  return r;
 }
 
 function deriveBarriers(
@@ -247,12 +282,14 @@ function deriveBarriers(
           while (out.has(`${base}${ident}#${i}`)) i++;
           ident = `${ident}#${i}`;
         }
+        const r = barrierReason(f, "c2.");
         add({
           key: `${base}${ident}`,
           id: "C2",
-          title: f.title,
+          title: reasonText(r),
           asset: file,
           remediation: autoAt(file, e.line) ? "auto" : "human",
+          reason: r,
         });
         break;
       }
@@ -261,14 +298,17 @@ function deriveBarriers(
         for (const e of f.evidence)
           if (e.file && !outOfScope(e.file))
             byFile.set(e.file, (byFile.get(e.file) ?? 0) + 1);
-        for (const [file, n] of byFile)
+        for (const [file, n] of byFile) {
+          const r = reason("c3.missing-paths", { file, count: n });
           add({
             key: `C3:${file}`,
             id: "C3",
-            title: `${file}: 存在しないパス参照 ${n} 件（memory へ移す前に正しい参照先を決める）`,
+            title: reasonText(r),
             asset: file,
             remediation: "human",
+            reason: r,
           });
+        }
         break;
       }
       case "R3": {
@@ -277,12 +317,17 @@ function deriveBarriers(
           // A line that is itself a rule about the marker is not unresolved.
           const n = repo ? markerLines(repo, e).length : (e.lines?.length ?? 1);
           if (n === 0) continue;
+          const r = reason("r3.unresolved-markers", {
+            file: e.file as string,
+            count: n,
+          });
           add({
             key: `R3:${e.file}`,
             id: "R3",
-            title: `${e.file}: steering に未決マーカーが ${n} 行（未決の規則は Mandated にできない）`,
+            title: reasonText(r),
             asset: e.file,
             remediation: "human",
+            reason: r,
           });
         }
         break;
@@ -297,12 +342,14 @@ function deriveBarriers(
         // agent, which AI-DLC does not use: a harness finding, not a barrier.
         if (assets.some((a) => a.path === e?.file && a.kind === "agent")) break;
         const name = /mcpServers\.(.+)\.command/.exec(e?.value ?? "")?.[1];
+        const r = barrierReason(f, "h4.");
         add({
           key: `H4:${e?.file ?? "?"}:${name ?? "parse"}`,
           id: "H4",
-          title: f.title,
+          title: reasonText(r),
           asset: e?.file,
           remediation: "human",
+          reason: r,
         });
         break;
       }
@@ -310,11 +357,13 @@ function deriveBarriers(
         // Only a multi-dimension divergence (death-cause) is a barrier;
         // a single-dimension divergence stays an auxiliary display.
         if (f.severity !== "death-cause-likely") break;
+        const r = barrierReason(f, "a2.");
         add({
           key: "A2",
           id: "A2",
-          title: f.title,
+          title: reasonText(r),
           remediation: "human",
+          reason: r,
         });
         break;
       default:
@@ -373,8 +422,13 @@ function deriveUnconfirmed(
   const live = assets.filter((a) => !a.outOfScope);
 
   for (const a of live)
-    for (const m of a.confidence.target)
-      out.push({ scope: "target", message: m, assets: [label(a)] });
+    for (const r of a.confidence.target)
+      out.push({
+        scope: "target",
+        message: reasonText(r),
+        assets: [label(a)],
+        reason: r,
+      });
 
   // C2 had steering .md files but no package.json material to compare with.
   // No package.json at all is a limit of this tool (it only measures reality
@@ -401,13 +455,15 @@ function deriveUnconfirmed(
         "package.json が無く、steering と実態の矛盾（Node版・モジュール方式・テストFW）を検査できない（このツールは package.json だけを実態の基準にしている）",
       assets: steeringMd,
     });
-  else if (c2Blind)
+  else if (c2Blind) {
+    const r = reason("unconfirmed.package-json-unreadable");
     out.push({
       scope: "target",
-      message:
-        "package.json はあるが読めない/解釈できず、steering と実態の矛盾を検査できない",
+      message: reasonText(r),
       assets: steeringMd,
+      reason: r,
     });
+  }
 
   const tool = new Map<string, Set<string>>();
   for (const a of live)
@@ -443,7 +499,9 @@ function deriveUnconfirmed(
  * duplicates are folded (the same keys the barrier list shows). Barriers
  * that the tool can fix automatically never push a file to まだ無理.
  */
-function contradictedSteering(barriers: readonly Barrier[]): string[] {
+function contradictedSteering(
+  barriers: readonly Barrier[],
+): { path: string; count: number }[] {
   const n = new Map<string, number>();
   for (const b of barriers) {
     if (b.id !== "C2" || b.remediation !== "human" || !isSteering(b.asset))
@@ -452,7 +510,7 @@ function contradictedSteering(barriers: readonly Barrier[]): string[] {
   }
   return [...n]
     .filter(([, c]) => c >= 2)
-    .map(([p, c]) => `${p}（人判断の C2 障壁 ${c} 件）`);
+    .map(([path, count]) => ({ path, count }));
 }
 
 export function computeAdoptionVerdict(input: {
@@ -460,37 +518,49 @@ export function computeAdoptionVerdict(input: {
   barriers: readonly Barrier[];
   unconfirmedTarget: number;
   unconfirmedTool: number;
-  contradicted: readonly string[];
+  /** Steering files with 2+ human C2 barriers (contradictedSteering). */
+  contradicted: readonly { path: string; count: number }[];
 }): AdoptionVerdict {
-  const mk = (key: AdoptionVerdictKey, reasons: string[]): AdoptionVerdict => ({
-    key,
-    label: ADOPTION_VERDICT_LABEL[key],
-    provisional: true,
-    reasons: [...reasons, PROVISIONAL_NOTE],
-  });
+  const mk = (
+    key: AdoptionVerdictKey,
+    codes: VerdictReason[],
+  ): AdoptionVerdict => {
+    const reasonCodes = [...codes, reason("verdict.provisional")];
+    return {
+      key,
+      label: ADOPTION_VERDICT_LABEL[key],
+      provisional: true,
+      reasons: reasonCodes.map(reasonText),
+      reasonCodes,
+    };
+  };
   if (input.noMaterial)
-    return mk("undeterminable", [
-      "診断できる材料が無い（README / LICENSE などの付随ファイルしか無い）。上記の指摘は材料が無いことの記録であり、障壁としては数えていない",
-    ]);
+    return mk("undeterminable", [reason("verdict.no-material")]);
   if (input.contradicted.length > 0)
     return mk("not-feasible", [
-      `移行元ルールの矛盾が多く、memory に載せる前に作り直しが要る: ${input.contradicted.join(", ")}（人判断の C2 障壁が 1 ファイルに 2 件以上）`,
+      reason("verdict.rules-contradicted", {
+        files: input.contradicted.map((f) => ({ ...f })),
+      }),
     ]);
   const { barriers } = input;
-  const toolNote =
+  const toolNote: VerdictReason[] =
     input.unconfirmedTool > 0
       ? [
-          `ツール側の未確認 ${input.unconfirmedTool} 件は全リポジトリ共通の注記であり、判定には使わない`,
+          reason("verdict.tool-unconfirmed", {
+            count: input.unconfirmedTool,
+          }),
         ]
       : [];
   if (barriers.length === 0 && input.unconfirmedTarget === 0)
-    return mk("adoptable", [
-      "導入を止める障壁が 0 件、対象固有の未確認が 0 件",
-      ...toolNote,
-    ]);
+    return mk("adoptable", [reason("verdict.adoptable"), ...toolNote]);
   const auto = barriers.filter((b) => b.remediation === "auto").length;
   return mk("conditional", [
-    `導入を止める障壁 ${barriers.length} 件（自動 ${auto} / 人判断 ${barriers.length - auto}）、対象固有の未確認 ${input.unconfirmedTarget} 件。いずれも下記の作業・確認項目として列挙できる`,
+    reason("verdict.conditional", {
+      total: barriers.length,
+      auto,
+      human: barriers.length - auto,
+      unconfirmedTarget: input.unconfirmedTarget,
+    }),
     ...toolNote,
   ]);
 }
@@ -693,9 +763,21 @@ export function adoptionToJson(a: AdoptionResult): unknown {
       mismatch: a.aidlc.mismatch,
       note: a.aidlc.note ?? null,
     },
-    barriers: a.barriers,
+    // The evaluate JSON keeps its engine wording only: the reasons are what
+    // diagnosis-result@2 carries, so snapshots measure the same as before.
+    barriers: a.barriers.map((b) => ({
+      key: b.key,
+      id: b.id,
+      title: b.title,
+      asset: b.asset,
+      remediation: b.remediation,
+    })),
     lost: a.lost,
-    unconfirmed: a.unconfirmed,
+    unconfirmed: a.unconfirmed.map((u) => ({
+      scope: u.scope,
+      message: u.message,
+      assets: u.assets,
+    })),
     auxiliary: a.auxiliary,
     kiroFollow: a.kiroFollow,
     construction: a.construction,
@@ -710,7 +792,7 @@ export function adoptionToJson(a: AdoptionResult): unknown {
       confidence: x.confidence.level,
       confidenceDetail: {
         tool: x.confidence.tool,
-        target: x.confidence.target,
+        target: x.confidence.target.map(reasonText),
       },
       displayClass: displayClass(x.receptacle, x.state),
       findings: x.findings,

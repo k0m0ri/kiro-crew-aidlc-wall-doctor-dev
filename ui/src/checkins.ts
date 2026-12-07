@@ -19,7 +19,7 @@ import { isToolOutputRow, rowTexts, type HistoryRow } from "./gateway.ts";
 import { PROJECT_KEY } from "./imports-area.ts";
 import {
   DIAGNOSIS_MARKER,
-  DIAGNOSIS_SCHEMA,
+  diagnosisJson,
   parseDiagnosisLine,
   type LiveDiagnosis,
 } from "./live-treatment.ts";
@@ -124,7 +124,7 @@ export function recordOf(e: CheckinEntry): Record<string, unknown> {
     source: e.source,
     projectKey: e.projectKey,
     recordedAt: e.recordedAt,
-    diagnosis: { schema: DIAGNOSIS_SCHEMA, ...e.diagnosis },
+    diagnosis: diagnosisJson(e.diagnosis),
   };
 }
 

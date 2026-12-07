@@ -24,12 +24,16 @@ import {
 } from "./treat.ts";
 import type { PlanOptions, Treatment, TreatmentPlan } from "./treat.ts";
 import type { DiagnosisResult } from "./types.ts";
+import type {
+  BarrierReason,
+  UnconfirmedReason,
+  VerdictReason,
+} from "./reasons.ts";
 import type { EvaluationResult } from "./evaluation.ts";
 import type {
   AdoptionCounts,
   AdoptionResult,
   AdoptionVerdictKey,
-  Barrier,
   BarrierCounts,
 } from "./adoption.ts";
 
@@ -453,7 +457,22 @@ export function treatmentResultLine(r: {
 
 /** Prefix of the one-line JSON adoption diagnosis printed before the proposals (read by the dashboard). */
 export const DIAGNOSIS_MARKER = "WALL_DOCTOR_DIAGNOSIS";
-export const DIAGNOSIS_SCHEMA = "wall-doctor/diagnosis-result@1";
+/**
+ * @2 (Issue #4): the result is language-neutral. Verdict reasons, barrier
+ * titles and target unconfirmed messages are reason codes with parameters
+ * (core/reasons.ts); the dashboard renders them in the reader's language.
+ */
+export const DIAGNOSIS_SCHEMA = "wall-doctor/diagnosis-result@2";
+/** The previous schema (engine prose instead of reasons): read in stored check-in records, never written. */
+export const DIAGNOSIS_SCHEMA_V1 = "wall-doctor/diagnosis-result@1";
+
+export interface DiagnosisBarrierJson {
+  key: string;
+  id: string;
+  reason: BarrierReason;
+  asset?: string;
+  remediation: "auto" | "human";
+}
 
 export interface DiagnosisResultJson {
   schema: typeof DIAGNOSIS_SCHEMA;
@@ -470,12 +489,29 @@ export interface DiagnosisResultJson {
   counts: AdoptionCounts;
   /** Barrier count per source check id (C2, C3, R3, H4, A2, ...). */
   barriersByKind: Record<string, number>;
-  barriers: Barrier[];
-  /** Messages of the unknowns specific to this target (they count in the verdict). */
-  unconfirmedTarget: { message: string; assets: string[] }[];
-  verdictReasons: string[];
+  barriers: DiagnosisBarrierJson[];
+  /** The unknowns specific to this target (they count in the verdict). */
+  unconfirmedTarget: { reason: UnconfirmedReason; assets: string[] }[];
+  verdictReasons: VerdictReason[];
   aidlc: { present: boolean; versions: string[] };
   generatedAt: string;
+}
+
+/** A wall-doctor/diagnosis-result@1 object: the same fields, with the engine's prose. */
+export interface DiagnosisResultJsonV1 extends Omit<
+  DiagnosisResultJson,
+  "schema" | "barriers" | "unconfirmedTarget" | "verdictReasons"
+> {
+  schema: typeof DIAGNOSIS_SCHEMA_V1;
+  barriers: {
+    key: string;
+    id: string;
+    title: string;
+    asset?: string;
+    remediation: "auto" | "human";
+  }[];
+  unconfirmedTarget: { message: string; assets: string[] }[];
+  verdictReasons: string[];
 }
 
 /** `WALL_DOCTOR_DIAGNOSIS {json}`: the static adoption verdict and its barriers, on a single line. */
@@ -501,14 +537,14 @@ export function diagnosisResultLine(r: {
     barriers: a.barriers.map((b) => ({
       key: b.key,
       id: b.id,
-      title: b.title,
+      reason: b.reason,
       ...(b.asset !== undefined ? { asset: b.asset } : {}),
       remediation: b.remediation,
     })),
-    unconfirmedTarget: a.unconfirmed
-      .filter((u) => u.scope === "target")
-      .map((u) => ({ message: u.message, assets: [...u.assets] })),
-    verdictReasons: [...a.verdict.reasons],
+    unconfirmedTarget: a.unconfirmed.flatMap((u) =>
+      u.scope === "target" ? [{ reason: u.reason, assets: [...u.assets] }] : [],
+    ),
+    verdictReasons: [...a.verdict.reasonCodes],
     aidlc: { present: a.aidlc.present, versions: [...a.aidlc.versions] },
     generatedAt: r.generatedAt,
   };

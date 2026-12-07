@@ -283,6 +283,10 @@ describe("barriers and verdict", () => {
       ...finding("C2", "death-cause-likely", title),
       evidence: ev,
       ...(probe ? { probe } : {}),
+      reason: {
+        code: "c2.node-mismatch",
+        params: { scope: "steering", claimed: "14", actual: "22" },
+      },
     });
     const keysOf = (fs: Finding[]): string[] =>
       synthetic(fs)
@@ -637,7 +641,17 @@ describe("barriers and verdict", () => {
 
   test("A2 death-cause (multi-dimension divergence) is a barrier; A1/A3/A4 are not", () => {
     const a = synthetic([
-      finding("A2", "death-cause-likely", "ユニット間のスタック乖離 2 次元"),
+      {
+        ...finding(
+          "A2",
+          "death-cause-likely",
+          "ユニット間のスタック乖離 2 次元",
+        ),
+        reason: {
+          code: "a2.stack-divergence",
+          params: { dimensions: ["module", "test"] },
+        },
+      },
       finding("A1", "sign"),
       finding("A3", "sign"),
       finding("A4", "death-cause-likely"),

@@ -136,11 +136,9 @@ import {
 import {
   ADOPTION_VERDICT_VIEW,
   ASSET_STATE_MEANING,
-  CONSTRUCTION_NOTE,
   DELTA_GROUP_TITLE,
   GATEWAY_NEXT_STEP,
   RECEPTACLE_MEANING,
-  UNCONFIRMED_TARGET_MEANING,
   LIVE_ENTRY_ID,
   DIRECTION_SYMBOL,
   DIRECTION_TONE,
@@ -165,7 +163,6 @@ import {
   scoreTone,
   targetCommitText,
   verdictDrivers,
-  verdictSummary,
   type DeltaRow,
   type LiveEntryView,
   type RowSource,
@@ -191,6 +188,8 @@ import {
   storageThemeStore,
   type ThemeName,
 } from "./theme";
+import { MESSAGES, storageLangStore, type Lang } from "./i18n";
+import { LangToggle, MessagesContext, useMessages } from "./i18n/react";
 
 const NO_MATERIAL = "no material (excluded)";
 
@@ -388,33 +387,36 @@ function TrustBadge({ trust }: { trust: Trust }) {
 }
 
 function VerdictPill({ d, big }: { d: Dataset; big?: boolean }) {
+  const m = useMessages();
   const v = ADOPTION_VERDICT_VIEW[d.adoption.verdictKey];
   return (
     <Pill tone={v.tone} symbol={v.symbol} big={big}>
-      {v.label}
+      {m.verdict[d.adoption.verdictKey].label}
     </Pill>
   );
 }
 
 /** Who can remove a barrier, with what that means on hover (Issue 139). */
 function RemediationPill({ r }: { r: AdoptionBarrier["remediation"] }) {
-  const v = REMEDIATION_VIEW[r];
+  const m = useMessages();
   return (
-    <Pill tone={v.tone} title={v.meaning}>
-      {v.label}
+    <Pill tone={REMEDIATION_VIEW[r].tone} title={m.remediation[r].meaning}>
+      {m.remediation[r].label}
     </Pill>
   );
 }
 
 function UnconfirmedPill() {
+  const m = useMessages();
   return (
-    <Pill tone="gray" symbol="?" title={UNCONFIRMED_TARGET_MEANING}>
-      target-specific unconfirmed
+    <Pill tone="gray" symbol="?" title={m.unconfirmedPill.meaning}>
+      {m.unconfirmedPill.label}
     </Pill>
   );
 }
 
 function ProvisionalChip() {
+  const m = useMessages();
   return (
     <span
       data-testid="provisional"
@@ -432,7 +434,7 @@ function ProvisionalChip() {
       }}
     >
       <span aria-hidden="true">◔</span>
-      Provisional · static evaluation
+      {m.provisionalChip}
     </span>
   );
 }
@@ -604,6 +606,7 @@ function useScrolledPast(el: Element | null): boolean {
 
 /** Sticky summary that appears once the hero's cards scroll out of view. */
 function MiniVerdictBar({ d, visible }: { d: Dataset; visible: boolean }) {
+  const m = useMessages();
   return (
     <div className="wd-sticky">
       <div
@@ -611,15 +614,15 @@ function MiniVerdictBar({ d, visible }: { d: Dataset; visible: boolean }) {
         data-testid="mini-verdict"
         data-visible={visible ? "true" : "false"}
         aria-hidden={visible ? undefined : true}
-        aria-label="Adoption verdict summary"
+        aria-label={m.miniBar.group}
       >
         <strong style={{ color: "var(--text-strong, var(--text))" }}>
           {d.targetName}
         </strong>
         <VerdictPill d={d} />
-        <span className="wd-num">{verdictSummary(d.adoption)}</span>
+        <span className="wd-num">{m.summary(d.adoption.counts)}</span>
         {d.adoption.provisional && (
-          <span style={{ color: MUTED }}>Provisional (static)</span>
+          <span style={{ color: MUTED }}>{m.miniBar.provisional}</span>
         )}
       </div>
     </div>
@@ -633,8 +636,12 @@ function VerdictHero({
   d: Dataset;
   onCards: (el: HTMLDivElement | null) => void;
 }) {
+  const m = useMessages();
   const a = d.adoption;
-  const v = ADOPTION_VERDICT_VIEW[a.verdictKey];
+  const v = {
+    ...ADOPTION_VERDICT_VIEW[a.verdictKey],
+    ...m.verdict[a.verdictKey],
+  };
   const drivers = verdictDrivers(a);
   return (
     <section
@@ -651,10 +658,11 @@ function VerdictHero({
           color: MUTED,
         }}
       >
-        Adoption verdict for{" "}
+        {m.hero.heading.before}
         <span style={{ color: "var(--text-strong, var(--text))" }}>
           {d.targetName}
         </span>
+        {m.hero.heading.after}
       </h2>
       <div
         style={{
@@ -676,8 +684,7 @@ function VerdictHero({
             fontFamily: MONO,
           }}
         >
-          Baseline: AI-DLC {a.baseline.version} / Target harness:{" "}
-          {a.baseline.harness}
+          {m.hero.baseline(a.baseline.version, a.baseline.harness)}
         </span>
         {a.provisional && <ProvisionalChip />}
       </div>
@@ -685,28 +692,23 @@ function VerdictHero({
         <StatCard
           className="wd-verdict"
           data-tone={v.tone}
-          label="Adoption verdict"
+          label={m.hero.statVerdict}
           value={`${v.symbol} ${v.label}`}
           colorClass={STAT_COLOR[v.tone]}
           title={v.blurb}
         />
         <StatCard
-          label="Barriers blocking adoption"
+          label={m.hero.statBarriers}
           value={a.counts.total}
           colorClass={a.counts.total > 0 ? STAT_COLOR.yellow : undefined}
         />
-        <StatCard label="Auto-fixable" value={a.counts.auto} />
-        <StatCard label="Need human work" value={a.counts.human} />
+        <StatCard label={m.hero.statAuto} value={a.counts.auto} />
+        <StatCard label={m.hero.statHuman} value={a.counts.human} />
       </div>
       <Panel style={{ marginTop: 12 }}>
-        <Label>
-          Decided by ({drivers.length}
-          {drivers.length === 1 ? " item" : " items"})
-        </Label>
+        <Label>{m.hero.decidedBy(drivers.length)}</Label>
         {drivers.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 14 }}>
-            No blocking barriers and nothing target-specific unconfirmed.
-          </p>
+          <p style={{ margin: 0, fontSize: 14 }}>{m.hero.noDrivers}</p>
         ) : (
           <ol className="wd-drivers" data-testid="verdict-drivers">
             {drivers.map((x) =>
@@ -728,15 +730,10 @@ function VerdictHero({
           </ol>
         )}
         <Muted>{v.blurb}</Muted>
-        {a.provisional && (
-          <Muted>
-            Provisional: static evaluation only. Nothing in the target was
-            built, tested or run.
-          </Muted>
-        )}
+        {a.provisional && <Muted>{m.hero.provisional}</Muted>}
         <Muted testId="construction-note">
-          {CONSTRUCTION_NOTE} The static traces of build and test are under
-          “Other observations” in section 5.
+          {m.hero.constructionNote}{" "}
+          {m.hero.constructionPointer(`5. ${m.section.reference.title}`)}
         </Muted>
         <p
           data-testid="measurement"
@@ -753,15 +750,16 @@ function VerdictHero({
         </p>
         {a.aidlc.present ? (
           <Muted>
-            AI-DLC found in target:{" "}
-            {a.aidlc.versions.join(", ") || a.aidlc.version}
+            {m.hero.aidlcFound(
+              a.aidlc.versions.join(", ") || (a.aidlc.version ?? ""),
+            )}
             {a.aidlc.note ? ` — ${a.aidlc.note}` : ""}
           </Muted>
         ) : (
-          <Muted>No AI-DLC install found in the target.</Muted>
+          <Muted>{m.hero.noAidlc}</Muted>
         )}
         <details style={{ marginTop: 12 }}>
-          <summary>Why this verdict (engine reasons, as recorded)</summary>
+          <summary>{m.hero.whyRecorded}</summary>
           <ul
             style={{
               fontSize: 13,
@@ -969,8 +967,8 @@ function Glossary({
 // --- 1. What blocks adoption? ---------------------------------------------
 
 function EvidenceList({ items }: { items: FindingEvidence[] }) {
-  if (items.length === 0)
-    return <Muted>No matching finding evidence in the data.</Muted>;
+  const m = useMessages();
+  if (items.length === 0) return <Muted>{m.blockers.noEvidence}</Muted>;
   return (
     <ul
       style={{
@@ -1007,6 +1005,7 @@ function EvidenceList({ items }: { items: FindingEvidence[] }) {
 }
 
 function BarrierCard({ b, d }: { b: AdoptionBarrier; d: Dataset }) {
+  const m = useMessages();
   const ev = evidenceFor(b, d.findings);
   return (
     <Panel>
@@ -1035,13 +1034,14 @@ function BarrierCard({ b, d }: { b: AdoptionBarrier; d: Dataset }) {
         )}
       </div>
       <p style={{ fontSize: 14, margin: 0, lineHeight: 1.5 }}>{b.title}</p>
-      <Label>Evidence</Label>
+      <Label>{m.blockers.evidence}</Label>
       <EvidenceList items={ev} />
     </Panel>
   );
 }
 
 function BlockersSection({ d }: { d: Dataset }) {
+  const m = useMessages();
   const a = d.adoption;
   const target = a.unconfirmed.filter((u) => u.scope === "target");
   const tool = a.unconfirmed.filter((u) => u.scope === "tool");
@@ -1049,12 +1049,12 @@ function BlockersSection({ d }: { d: Dataset }) {
     <Section
       n={1}
       icon="barrier"
-      title="What blocks adoption?"
-      hint="Barriers stop adoption until removed. Each shows its check id, who can fix it, and the evidence behind it."
+      title={m.section.blocks.title}
+      hint={m.section.blocks.hint}
     >
       {a.barriers.length === 0 ? (
         <Panel>
-          <p style={{ margin: 0, fontSize: 14 }}>No barriers found.</p>
+          <p style={{ margin: 0, fontSize: 14 }}>{m.blockers.noBarriers}</p>
         </Panel>
       ) : (
         <div style={{ display: "grid", gap: 12 }}>
@@ -1071,9 +1071,9 @@ function BlockersSection({ d }: { d: Dataset }) {
         }}
       >
         <Panel>
-          <Label>Unconfirmed: specific to this target ({target.length})</Label>
+          <Label>{m.blockers.targetUnconfirmed(target.length)}</Label>
           {target.length === 0 ? (
-            <Muted>None. Counted in the verdict only when present.</Muted>
+            <Muted>{m.blockers.noTargetUnconfirmed}</Muted>
           ) : (
             target.map((u) => (
               <div key={u.message} style={{ marginBottom: 8 }}>
@@ -1090,10 +1090,8 @@ function BlockersSection({ d }: { d: Dataset }) {
             borderStyle: "dashed",
           }}
         >
-          <Label>Note: tool-side unknowns ({tool.length})</Label>
-          <Muted style={{ marginTop: 0 }}>
-            Unknown for every repository, so not used in the verdict.
-          </Muted>
+          <Label>{m.blockers.toolUnknowns(tool.length)}</Label>
+          <Muted style={{ marginTop: 0 }}>{m.blockers.toolNote}</Muted>
           {tool.map((u) => (
             <div key={u.message} style={{ marginTop: 8 }}>
               <p style={{ fontSize: 13, margin: 0, color: MUTED }}>
@@ -1191,6 +1189,7 @@ function lostOrigin(
 }
 
 function AssetsSection({ d }: { d: Dataset }) {
+  const m = useMessages();
   const a = d.adoption;
   const counts = classCounts(a.inventory);
   const inScope = a.inventory.filter((x) => !x.outOfScope);
@@ -1198,8 +1197,8 @@ function AssetsSection({ d }: { d: Dataset }) {
     <Section
       n={2}
       icon="assets"
-      title="What happens to its assets?"
-      hint="Where each existing asset lands in AI-DLC, and which ones lose their effect on adoption."
+      title={m.section.assets.title}
+      hint={m.section.assets.hint}
     >
       <div
         className="wd-grid"
@@ -1984,6 +1983,7 @@ function PinnedRunCards({
   s: PinnedRunState;
   title: string;
 }) {
+  const m = useMessages();
   return (
     <>
       {s.pending.map((p) => (
@@ -1995,7 +1995,7 @@ function PinnedRunCards({
             borderColor: TONES.yellow.border,
           }}
         >
-          <Pill tone="yellow">{title}: waiting for approval</Pill>
+          <Pill tone="yellow">{m.pinned.waiting(title)}</Pill>
           <code
             style={{
               display: "block",
@@ -2005,16 +2005,13 @@ function PinnedRunCards({
               wordBreak: "break-all",
             }}
           >
-            {p.approval.input || "(no input shown)"}
+            {p.approval.input || m.pinned.noInput}
           </code>
           {!p.approval.decidable ? (
-            <Note tone="yellow">
-              This approval carries no delivery id this page can decide with.
-              Decide it in the Crew chat.
-            </Note>
+            <Note tone="yellow">{m.pinned.noDeliveryId}</Note>
           ) : (
             !p.approvable && (
-              <Note tone="red">Approve is not offered here: {p.reason}.</Note>
+              <Note tone="red">{m.pinned.notOffered(p.reason)}</Note>
             )
           )}
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
@@ -2027,35 +2024,34 @@ function PinnedRunCards({
                 s.phase !== "waiting"
               }
             >
-              Approve
+              {m.pinned.approve}
             </Btn>
             <Btn
               onClick={() => void run.reject(p.key)}
               disabled={s.deciding !== undefined || !p.approval.decidable}
             >
-              Reject
+              {m.pinned.reject}
             </Btn>
           </div>
         </Panel>
       ))}
       {s.phase === "waiting" && s.pending.length === 0 && (
-        <Muted>{title}: waiting for the command…</Muted>
+        <Muted>{m.pinned.waitingCommand(title)}</Muted>
       )}
       {s.slot && (s.phase === "waiting" || s.phase === "failed") && (
         <Muted style={{ fontFamily: MONO, fontSize: 12 }}>
-          {title} session: {s.slot}
+          {m.pinned.session(title, s.slot)}
           {s.stats
-            ? ` · last read: ${s.stats.rows} rows, ${s.stats.permissionRows} approval rows (${s.stats.pendingRows} open)`
-            : " · not read yet"}
+            ? m.pinned.lastRead(
+                s.stats.rows,
+                s.stats.permissionRows,
+                s.stats.pendingRows,
+              )
+            : m.pinned.notRead}
         </Muted>
       )}
       {s.error && <Note tone="red">{s.error}</Note>}
-      {s.phase === "failed" && (
-        <Muted>
-          To try again, use the same button again. The {title} session in the
-          Crew chat has the details.
-        </Muted>
-      )}
+      {s.phase === "failed" && <Muted>{m.pinned.retry(title)}</Muted>}
     </>
   );
 }
@@ -2072,6 +2068,7 @@ function BotResultsBar({
   bp: BotProps;
   connected: boolean;
 }) {
+  const msg = useMessages();
   const s = bp.state;
   const projects = checkinProjects(s.ledger).length;
   const l = s.lastListing;
@@ -2122,7 +2119,7 @@ function BotResultsBar({
       <PinnedRunCards
         run={bp.bot.runs.checkins}
         s={s.checkins}
-        title={`Bot check-in listing (read-only), page ${s.listing.page + 1}${s.listing.pages !== undefined ? ` of ${s.listing.pages}` : ""}`}
+        title={msg.run.listingPage(s.listing.page + 1, s.listing.pages)}
       />
     </div>
   );
@@ -2310,6 +2307,7 @@ function ImportWatchRow({
  * run's cards are shown by its offer.
  */
 function BotRunsPanel({ bp, appDir }: { bp: BotProps; appDir: string }) {
+  const msg = useMessages();
   const s = bp.state;
   const r = s.lastRemoval;
   const m = r ? removalMessage(r) : undefined;
@@ -2319,10 +2317,14 @@ function BotRunsPanel({ bp, appDir }: { bp: BotProps; appDir: string }) {
         <PinnedRunCards
           run={bp.bot.runs.watch}
           s={s.watchRun}
-          title="Bot watch"
+          title={msg.run[s.watchRun.request?.kind ?? "watch-list"]}
         />
       )}
-      <PinnedRunCards run={bp.bot.runs.remove} s={s.removeRun} title="Delete" />
+      <PinnedRunCards
+        run={bp.bot.runs.remove}
+        s={s.removeRun}
+        title={msg.run["remove-import"]}
+      />
       {r && m && (
         <div data-testid="removal-notice">
           <Note tone={m.tone}>{m.text}</Note>
@@ -2387,6 +2389,7 @@ function RegisterOffer({
   recorded: RecordedImport | undefined;
   loadWatchHere?: boolean;
 }) {
+  const msg = useMessages();
   const slot = registrationSlot(bp.state, recorded);
   if (!slot || !recorded) return null;
   const wr = bp.state.watchRun;
@@ -2462,7 +2465,7 @@ function RegisterOffer({
           <PinnedRunCards
             run={bp.bot.runs.watch}
             s={wr}
-            title="Bot watch registration"
+            title={msg.run["watch-add"]}
           />
         )}
       </Panel>
@@ -2489,6 +2492,7 @@ function LiveHarnessObservation({
   /** The panel's probe-task run (S3b), for each row's Run offer. */
   probeRun?: ProbeRunProps;
 }) {
+  const msg = useMessages();
   const line = { margin: 0 } as const;
   return (
     <div
@@ -2572,7 +2576,7 @@ function LiveHarnessObservation({
         <PinnedRunCards
           run={probeRun.bot.bot.runs.watch}
           s={probeRun.bot.state.watchRun}
-          title="Bot watch state (read-only)"
+          title={msg.run.readOnly(msg.run["watch-list"])}
         />
       )}
       <Muted>
@@ -3532,13 +3536,14 @@ interface LiveProps {
 }
 
 function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
+  const m = useMessages();
   const t = d.treatment;
   return (
     <Section
       n={3}
       icon="try"
-      title="What can be tried?"
-      hint="Treatments that try to remove barriers. Shown only where a treatment record exists."
+      title={m.section.tried.title}
+      hint={m.section.tried.hint}
     >
       {!t ? (
         <Panel>
@@ -3838,6 +3843,7 @@ function ResultSection({
   live?: LiveResult;
   relayed?: LiveResult;
 }) {
+  const m = useMessages();
   const t = d.treatment;
   const a = t?.after;
   const rows = deltaRows(d, live, relayed);
@@ -3845,8 +3851,8 @@ function ResultSection({
     <Section
       n={4}
       icon="result"
-      title="Did it work?"
-      hint="Before | After | Δ for each value, with its source. ▲ improved, ▼ worse, ◆ changed with no clear direction, = unchanged."
+      title={m.section.worked.title}
+      hint={m.section.worked.hint}
     >
       <TrustLegend />
       {live && <LiveResultPanel r={live} />}
@@ -3979,12 +3985,13 @@ function ScoreBar({
 }
 
 function ReferenceSection({ d }: { d: Dataset }) {
+  const m = useMessages();
   return (
     <Section
       n={5}
       icon="ref"
-      title="Reference: legacy scores"
-      hint="Earlier 5-axis score and verdict ('dead project revival' premise). For reference only; the adoption verdict above is the primary judgment."
+      title={m.section.reference.title}
+      hint={m.section.reference.hint}
     >
       <div
         className="wd-grid"
@@ -4100,10 +4107,11 @@ function DiscardControl({ onDiscard }: { onDiscard: () => void }) {
  * live renderer, fed the session state this entry shows.
  */
 function LiveExportActions({ s }: { s: LiveState }) {
+  const m = useMessages();
   const [status, setStatus] = useState("");
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(renderLiveEntryMarkdown(s));
+      await navigator.clipboard.writeText(renderLiveEntryMarkdown(s, m));
       setStatus("Copied as Markdown.");
     } catch (e) {
       setStatus(
@@ -4114,7 +4122,7 @@ function LiveExportActions({ s }: { s: LiveState }) {
   const download = () => {
     try {
       const url = URL.createObjectURL(
-        new Blob([renderLiveEntryMarkdown(s)], {
+        new Blob([renderLiveEntryMarkdown(s, m)], {
           type: "text/markdown;charset=utf-8",
         }),
       );
@@ -4194,10 +4202,14 @@ function LiveDiagnosisHero({
   lt: LiveProps;
   origin?: HeroOrigin;
 }) {
+  const m = useMessages();
   const dx = v.diagnosis;
   if (!dx) return null;
-  const a = liveAdoptionView(dx);
-  const verdict = ADOPTION_VERDICT_VIEW[dx.verdictKey];
+  const a = liveAdoptionView(dx, m);
+  const verdict = {
+    ...ADOPTION_VERDICT_VIEW[dx.verdictKey],
+    ...m.verdict[dx.verdictKey],
+  };
   const drivers = verdictDrivers(a);
   const kinds = barrierKindRows(dx);
   return (
@@ -4216,10 +4228,11 @@ function LiveDiagnosisHero({
             color: MUTED,
           }}
         >
-          {origin ? origin.heading : "Live adoption verdict for"}{" "}
+          {origin ? `${origin.heading} ` : m.hero.liveHeading.before}
           <span style={{ color: "var(--text-strong, var(--text))" }}>
             {v.targetName}
-          </span>{" "}
+          </span>
+          {origin ? "" : m.hero.liveHeading.after}{" "}
           <code style={{ fontFamily: MONO, fontSize: 12 }}>{v.targetPath}</code>
         </h2>
         <div
@@ -4243,8 +4256,7 @@ function LiveDiagnosisHero({
               fontFamily: MONO,
             }}
           >
-            Baseline: AI-DLC {dx.baseline.version} / Target harness:{" "}
-            {dx.baseline.harness}
+            {m.hero.baseline(dx.baseline.version, dx.baseline.harness)}
           </span>
           {dx.provisional && <ProvisionalChip />}
         </div>
@@ -4252,28 +4264,23 @@ function LiveDiagnosisHero({
           <StatCard
             className="wd-verdict"
             data-tone={verdict.tone}
-            label="Adoption verdict"
+            label={m.hero.statVerdict}
             value={`${verdict.symbol} ${verdict.label}`}
             colorClass={STAT_COLOR[verdict.tone]}
             title={verdict.blurb}
           />
           <StatCard
-            label="Barriers blocking adoption"
+            label={m.hero.statBarriers}
             value={dx.counts.total}
             colorClass={dx.counts.total > 0 ? STAT_COLOR.yellow : undefined}
           />
-          <StatCard label="Auto-fixable" value={dx.counts.auto} />
-          <StatCard label="Need human work" value={dx.counts.human} />
+          <StatCard label={m.hero.statAuto} value={dx.counts.auto} />
+          <StatCard label={m.hero.statHuman} value={dx.counts.human} />
         </div>
         <Panel style={{ marginTop: 12 }}>
-          <Label>
-            Decided by ({drivers.length}
-            {drivers.length === 1 ? " item" : " items"})
-          </Label>
+          <Label>{m.hero.decidedBy(drivers.length)}</Label>
           {drivers.length === 0 ? (
-            <p style={{ margin: 0, fontSize: 14 }}>
-              No blocking barriers and nothing target-specific unconfirmed.
-            </p>
+            <p style={{ margin: 0, fontSize: 14 }}>{m.hero.noDrivers}</p>
           ) : (
             <ol className="wd-drivers">
               {drivers.map((x) =>
@@ -4295,11 +4302,8 @@ function LiveDiagnosisHero({
             </ol>
           )}
           <Muted>{verdict.blurb}</Muted>
-          <Muted>
-            Provisional: static evaluation only. Nothing in the target was
-            built, tested or run to reach this verdict.
-          </Muted>
-          <Muted testId="construction-note">{CONSTRUCTION_NOTE}</Muted>
+          <Muted>{m.hero.provisionalLive}</Muted>
+          <Muted testId="construction-note">{m.hero.constructionNote}</Muted>
           <p
             data-testid="live-provenance"
             style={{
@@ -4309,25 +4313,21 @@ function LiveDiagnosisHero({
               fontFamily: MONO,
             }}
           >
-            {origin ? (
-              origin.provenance
-            ) : (
-              <>
-                Run by the {v.operator} · read from the treat command's own
-                output · diagnosed {dx.generatedAt}
-                {lt.state.slot ? ` · session ${lt.state.slot}` : ""}
-              </>
-            )}
+            {origin
+              ? origin.provenance
+              : m.hero.liveProvenance(
+                  v.operator,
+                  dx.generatedAt,
+                  lt.state.slot,
+                )}
           </p>
           {dx.aidlc.present ? (
-            <Muted>
-              AI-DLC found in target: {dx.aidlc.versions.join(", ")}
-            </Muted>
+            <Muted>{m.hero.aidlcFound(dx.aidlc.versions.join(", "))}</Muted>
           ) : (
-            <Muted>No AI-DLC install found in the target.</Muted>
+            <Muted>{m.hero.noAidlc}</Muted>
           )}
           <details style={{ marginTop: 12 }}>
-            <summary>Why this verdict (engine reasons, as printed)</summary>
+            <summary>{m.hero.whyLive}</summary>
             <ul
               style={{
                 fontSize: 13,
@@ -4336,8 +4336,8 @@ function LiveDiagnosisHero({
                 paddingLeft: 18,
               }}
             >
-              {dx.verdictReasons.map((r) => (
-                <li key={r}>{r}</li>
+              {a.verdictReasons.map((r, i) => (
+                <li key={i}>{r}</li>
               ))}
             </ul>
           </details>
@@ -4346,21 +4346,21 @@ function LiveDiagnosisHero({
       <Section
         n={1}
         icon="barrier"
-        title="What blocks adoption?"
-        hint="Barriers from the live diagnosis, by check id and by who can fix them."
+        title={m.section.blocks.title}
+        hint={m.section.blocks.liveHint}
       >
         <Panel>
-          <Label>Barriers by kind</Label>
+          <Label>{m.hero.byKind}</Label>
           {kinds.length === 0 ? (
-            <p style={{ margin: 0, fontSize: 14 }}>No barriers found.</p>
+            <p style={{ margin: 0, fontSize: 14 }}>{m.blockers.noBarriers}</p>
           ) : (
             <table className="wd-table" data-testid="live-barrier-kinds">
               <thead>
                 <tr>
-                  <th>Check</th>
-                  <th>Barriers</th>
-                  <th>Auto-fixable</th>
-                  <th>Need human work</th>
+                  <th>{m.hero.kindTable.check}</th>
+                  <th>{m.hero.kindTable.barriers}</th>
+                  <th>{m.hero.kindTable.auto}</th>
+                  <th>{m.hero.kindTable.human}</th>
                 </tr>
               </thead>
               <tbody>
@@ -4381,7 +4381,7 @@ function LiveDiagnosisHero({
           )}
         </Panel>
         <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
-          {dx.barriers.map((b) => (
+          {a.barriers.map((b) => (
             <Panel key={b.key}>
               <div
                 style={{
@@ -4411,9 +4411,9 @@ function LiveDiagnosisHero({
           ))}
         </div>
         <Muted>
-          The live line carries no finding evidence. Run{" "}
-          <code style={{ fontFamily: MONO }}>npm run evaluate</code> on the
-          patient for file and line evidence.
+          {m.hero.liveNoEvidence.before}
+          <code style={{ fontFamily: MONO }}>npm run evaluate</code>
+          {m.hero.liveNoEvidence.after}
         </Muted>
       </Section>
     </>
@@ -4421,6 +4421,7 @@ function LiveDiagnosisHero({
 }
 
 function LiveEntry({ lt }: { lt: LiveProps }) {
+  const m = useMessages();
   const v = liveEntryView(lt.state);
   const s = lt.state;
   return (
@@ -4480,8 +4481,8 @@ function LiveEntry({ lt }: { lt: LiveProps }) {
       <Section
         n={v.diagnosis ? 2 : 1}
         icon="try"
-        title="Live session"
-        hint="Start the session, follow its approvals, and see the measured result."
+        title={m.section.live.title}
+        hint={m.section.live.hint}
       >
         <LiveSection lt={lt} />
         {s.live && <LiveResultPanel r={s.live} />}
@@ -4644,12 +4645,13 @@ function HarnessObservationSection({
 }: {
   experiments: ExperimentRecord[];
 }) {
+  const m = useMessages();
   return (
     <Section
       n={6}
       icon="observe"
-      title="Harness observation (recorded experiment)"
-      hint="A rule frozen into a project's harness, the code generated afterwards measured against it by a deterministic checker, and the recorded outcome. Static: recorded outside the app, not run here, and the same for every dataset."
+      title={m.section.harness.title}
+      hint={m.section.harness.hint}
     >
       {experiments.length === 0 && (
         <Panel style={{ marginBottom: 14 }}>
@@ -4985,135 +4987,151 @@ export default function WallDoctor() {
     setTheme(t);
     themeStore.save(t);
   };
+  // Display language (Issue #4): Japanese on first load in this line. Only
+  // what the page renders changes; briefs and stored results do not.
+  const [langStore] = useState(() => storageLangStore(storageOrNull()));
+  const [lang, setLang] = useState<Lang>(() => langStore.load());
+  const pickLang = (l: Lang) => {
+    setLang(l);
+    langStore.save(l);
+  };
+  const m = MESSAGES[lang];
   return (
-    <div
-      className="wd-root"
-      data-wd-theme={halloween ? "halloween" : undefined}
-    >
-      <style>{CSS}</style>
-      <style>{THEME_CSS}</style>
-      {/* Header: the title block on the first row and the dataset picker row
+    <MessagesContext.Provider value={m}>
+      <div
+        className="wd-root"
+        lang={lang}
+        data-wd-theme={halloween ? "halloween" : undefined}
+      >
+        <style>{CSS}</style>
+        <style>{THEME_CSS}</style>
+        {/* Header: the title block on the first row and the dataset picker row
           always on its own row under it, at every width (never beside the
           title, so the SDK header's actions slot is not used). */}
-      <div className="wd-header">
-        {halloween && <HalloweenDecor />}
-        <PageHeader
-          title={
-            halloween ? (
-              <HalloweenTitle>AI-DLC Wall Doctor</HalloweenTitle>
-            ) : (
-              "AI-DLC Wall Doctor"
-            )
-          }
-          subtitle={
-            sel.kind === "live"
-              ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
-              : sel.kind === "import"
-                ? `Recorded result for ${sel.entry.name}: barriers from its Live session diagnosis.`
-                : sel.kind === "checkin"
-                  ? `Bot check-in for ${sel.entry.diagnosis.targetName}: barriers from the Bot's weekly check-in.`
-                  : `Built-in dataset: can ${d.targetName} adopt AI-DLC? To diagnose your own repository, open Live session.`
-          }
-        />
-        <div
-          className="wd-picker-row"
-          style={{
-            display: "flex",
-            gap: 8,
-            flexWrap: "wrap",
-            alignItems: "center",
-          }}
-        >
+        <div className="wd-header">
+          {halloween && <HalloweenDecor />}
+          <PageHeader
+            title={
+              halloween ? (
+                <HalloweenTitle>AI-DLC Wall Doctor</HalloweenTitle>
+              ) : (
+                "AI-DLC Wall Doctor"
+              )
+            }
+            subtitle={
+              sel.kind === "live"
+                ? m.header.subtitleLive(liveView.targetName)
+                : sel.kind === "import"
+                  ? m.header.subtitleImport(sel.entry.name)
+                  : sel.kind === "checkin"
+                    ? m.header.subtitleCheckin(sel.entry.diagnosis.targetName)
+                    : m.header.subtitleDataset(d.targetName)
+            }
+          />
           <div
+            className="wd-picker-row"
             style={{
               display: "flex",
               gap: 8,
               flexWrap: "wrap",
               alignItems: "center",
             }}
-            role="group"
-            aria-label="Dataset"
           >
-            <RecordedPulldown
-              options={recordedOptions(DATASETS, lt.state, ledger)}
-              value={pulldownValue(sel)}
-              onSelect={setId}
-            />
-            <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
-              {liveView.tabLabel}
-            </Btn>
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                flexWrap: "wrap",
+                alignItems: "center",
+              }}
+              role="group"
+              aria-label={m.header.datasetGroup}
+            >
+              <RecordedPulldown
+                options={recordedOptions(DATASETS, lt.state, ledger)}
+                value={pulldownValue(sel)}
+                onSelect={setId}
+              />
+              <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
+                {m.header.liveTab(
+                  liveView.targetName,
+                  liveView.diagnosis !== undefined,
+                )}
+              </Btn>
+            </div>
+            {/* The language and theme toggles sit at the end of the picker row (Issues 4, 130). */}
+            <LangToggle lang={lang} onChange={pickLang} />
+            <ThemeToggle theme={theme} onChange={pickTheme} labels={m.theme} />
           </div>
-          {/* The theme toggle sits at the end of the picker row (Issue 130). */}
-          <ThemeToggle theme={theme} onChange={pickTheme} />
         </div>
-      </div>
-      <div
-        className="px-6 pb-8 overflow-y-auto flex-1 min-h-0"
-        style={{ maxWidth: 1100 }}
-      >
-        <BotResultsBar
-          bp={bot}
-          connected={lt.state.connection === "connected"}
-        />
-        <ProbeRunPanel p={probeRun} />
-        {/* A Delete started on the recorded import view drops that view when
+        <div
+          className="px-6 pb-8 overflow-y-auto flex-1 min-h-0"
+          style={{ maxWidth: 1100 }}
+        >
+          <BotResultsBar
+            bp={bot}
+            connected={lt.state.connection === "connected"}
+          />
+          <ProbeRunPanel p={probeRun} />
+          {/* A Delete started on the recorded import view drops that view when
             its result lands (the page falls back to a built-in dataset), so
             its outcome is confirmed here, where no Bot watch and Delete
             section is shown (Issue 139). */}
-        {removal && (sel.kind === "dataset" || sel.kind === "checkin") && (
-          <Panel style={{ marginBottom: 16 }}>
-            <Label>Imported project deleted</Label>
-            <BotRunsPanel bp={bot} appDir={bot.appDir} />
-          </Panel>
-        )}
-        {sel.kind === "live" ? (
-          <LiveEntry lt={{ ...lt, imp, bot }} />
-        ) : sel.kind === "import" ? (
-          <RecordedImportView
-            key={sel.entry.id}
-            r={sel.entry}
-            lt={lt}
-            bp={bot}
-            onSelect={setId}
-          />
-        ) : sel.kind === "checkin" ? (
-          <CheckinView
-            key={sel.entry.id}
-            entry={sel.entry}
-            history={sel.history}
-            rules={rulesOf(bw.state.rules, sel.entry.projectKey)}
-            live={liveObservationRows(
-              bw.state.experiments,
-              sel.entry.projectKey,
-            )}
-            probes={probeBlocks(
-              bw.state.probes,
-              bw.state.experiments,
-              sel.entry.projectKey,
-              panelRunRef(pr.state),
-            )}
-            probeRun={probeRun}
-            lt={lt}
-            onSelect={setId}
-          />
-        ) : (
-          <>
-            <MiniVerdictBar d={d} visible={pastHero} />
-            <div key={d.id}>
-              <ExportActions d={d} />
-              <VerdictHero d={d} onCards={setCards} />
-              {/* Live proposals belong to the Live session entry, not to a built-in dataset. */}
-              <Glossary d={d} live={[]} />
-              <BlockersSection d={d} />
-              <AssetsSection d={d} />
-              <TrySection d={d} lt={lt} />
-              <ResultSection d={d} />
-              <ReferenceSection d={d} />
-            </div>
-            <HarnessObservationSection experiments={EXPERIMENTS} />
-          </>
-        )}
+          {removal && (sel.kind === "dataset" || sel.kind === "checkin") && (
+            <Panel style={{ marginBottom: 16 }}>
+              <Label>Imported project deleted</Label>
+              <BotRunsPanel bp={bot} appDir={bot.appDir} />
+            </Panel>
+          )}
+          {sel.kind === "live" ? (
+            <LiveEntry lt={{ ...lt, imp, bot }} />
+          ) : sel.kind === "import" ? (
+            <RecordedImportView
+              key={sel.entry.id}
+              r={sel.entry}
+              lt={lt}
+              bp={bot}
+              onSelect={setId}
+            />
+          ) : sel.kind === "checkin" ? (
+            <CheckinView
+              key={sel.entry.id}
+              entry={sel.entry}
+              history={sel.history}
+              rules={rulesOf(bw.state.rules, sel.entry.projectKey)}
+              live={liveObservationRows(
+                bw.state.experiments,
+                sel.entry.projectKey,
+              )}
+              probes={probeBlocks(
+                bw.state.probes,
+                bw.state.experiments,
+                sel.entry.projectKey,
+                panelRunRef(pr.state),
+              )}
+              probeRun={probeRun}
+              lt={lt}
+              onSelect={setId}
+            />
+          ) : (
+            <>
+              <MiniVerdictBar d={d} visible={pastHero} />
+              <div key={d.id}>
+                <ExportActions d={d} />
+                <VerdictHero d={d} onCards={setCards} />
+                {/* Live proposals belong to the Live session entry, not to a built-in dataset. */}
+                <Glossary d={d} live={[]} />
+                <BlockersSection d={d} />
+                <AssetsSection d={d} />
+                <TrySection d={d} lt={lt} />
+                <ResultSection d={d} />
+                <ReferenceSection d={d} />
+              </div>
+              <HarnessObservationSection experiments={EXPERIMENTS} />
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </MessagesContext.Provider>
   );
 }
