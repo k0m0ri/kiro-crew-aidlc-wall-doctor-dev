@@ -10,8 +10,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-memo-cli",
     measurement: {
-      generatedAt: "2026-12-03",
-      engineCommit: "eeac475",
+      generatedAt: "2026-12-07",
+      engineCommit: "e212bd5",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -21,7 +21,7 @@ export const DATASETS: Dataset[] = [
       "Diagnosis: untreated",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-12-03",
+      "Diagnosed read-only on 2026-12-07",
     ],
     status: "Untreated",
     counts: {
@@ -1114,8 +1114,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "third-party-dataset-a",
     measurement: {
-      generatedAt: "2026-12-03",
-      engineCommit: "eeac475",
+      generatedAt: "2026-12-07",
+      engineCommit: "e212bd5",
       targetCommit:
         "recorded commit (kept in the maintainer's local audit records)",
     },
@@ -1124,7 +1124,7 @@ export const DATASETS: Dataset[] = [
     meta: [
       "1 spec",
       "Last commit: 2026-04-05",
-      "Diagnosed read-only on 2026-12-03",
+      "Diagnosed read-only on 2026-12-07",
     ],
     status: "Real repository",
     counts: {
@@ -3932,8 +3932,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "third-party-dataset-b",
     measurement: {
-      generatedAt: "2026-12-03",
-      engineCommit: "eeac475",
+      generatedAt: "2026-12-07",
+      engineCommit: "e212bd5",
       targetCommit:
         "recorded commit (kept in the maintainer's local audit records)",
     },
@@ -3943,7 +3943,7 @@ export const DATASETS: Dataset[] = [
       "Active control repository",
       "28 specs",
       "Last commit: 2026-11-01",
-      "Diagnosed read-only on 2026-12-03",
+      "Diagnosed read-only on 2026-12-07",
     ],
     status: "Real repository",
     counts: {
@@ -10837,8 +10837,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-link-cli",
     measurement: {
-      generatedAt: "2026-12-03",
-      engineCommit: "eeac475",
+      generatedAt: "2026-12-07",
+      engineCommit: "e212bd5",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -10849,7 +10849,7 @@ export const DATASETS: Dataset[] = [
       "Treatment: revival verified",
       "1 spec",
       "Last commit: 2026-11-11",
-      "Diagnosed read-only on 2026-12-03",
+      "Diagnosed read-only on 2026-12-07",
     ],
     status: "Revival verified",
     counts: {
@@ -11631,8 +11631,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "healthy-mini",
     measurement: {
-      generatedAt: "2026-12-03",
-      engineCommit: "eeac475",
+      generatedAt: "2026-12-07",
+      engineCommit: "e212bd5",
       targetCommit: "588f92a",
     },
     tabLabel: "healthy-mini (fixture)",
@@ -11642,7 +11642,7 @@ export const DATASETS: Dataset[] = [
       "Source: fixtures/healthy-mini in this repository",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-12-03",
+      "Diagnosed read-only on 2026-12-07",
     ],
     status: "Self-check fixture",
     counts: {
