@@ -7,8 +7,8 @@ var f = [
 	{
 		id: "dead-memo-cli",
 		measurement: {
-			generatedAt: "2026-12-03",
-			engineCommit: "eeac475",
+			generatedAt: "2026-12-07",
+			engineCommit: "e212bd5",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -18,7 +18,7 @@ var f = [
 			"Diagnosis: untreated",
 			"1 spec",
 			"Last commit: 2026-11-10",
-			"Diagnosed read-only on 2026-12-03"
+			"Diagnosed read-only on 2026-12-07"
 		],
 		status: "Untreated",
 		counts: {
@@ -963,8 +963,8 @@ var f = [
 	{
 		id: "third-party-dataset-a",
 		measurement: {
-			generatedAt: "2026-12-03",
-			engineCommit: "eeac475",
+			generatedAt: "2026-12-07",
+			engineCommit: "e212bd5",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset A",
@@ -972,7 +972,7 @@ var f = [
 		meta: [
 			"1 spec",
 			"Last commit: 2026-04-05",
-			"Diagnosed read-only on 2026-12-03"
+			"Diagnosed read-only on 2026-12-07"
 		],
 		status: "Real repository",
 		counts: {
@@ -3624,8 +3624,8 @@ var f = [
 	{
 		id: "third-party-dataset-b",
 		measurement: {
-			generatedAt: "2026-12-03",
-			engineCommit: "eeac475",
+			generatedAt: "2026-12-07",
+			engineCommit: "e212bd5",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset B",
@@ -3634,7 +3634,7 @@ var f = [
 			"Active control repository",
 			"28 specs",
 			"Last commit: 2026-11-01",
-			"Diagnosed read-only on 2026-12-03"
+			"Diagnosed read-only on 2026-12-07"
 		],
 		status: "Real repository",
 		counts: {
@@ -9815,8 +9815,8 @@ var f = [
 	{
 		id: "dead-link-cli",
 		measurement: {
-			generatedAt: "2026-12-03",
-			engineCommit: "eeac475",
+			generatedAt: "2026-12-07",
+			engineCommit: "e212bd5",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -9827,7 +9827,7 @@ var f = [
 			"Treatment: revival verified",
 			"1 spec",
 			"Last commit: 2026-11-11",
-			"Diagnosed read-only on 2026-12-03"
+			"Diagnosed read-only on 2026-12-07"
 		],
 		status: "Revival verified",
 		counts: {
@@ -10475,8 +10475,8 @@ var f = [
 	{
 		id: "healthy-mini",
 		measurement: {
-			generatedAt: "2026-12-03",
-			engineCommit: "eeac475",
+			generatedAt: "2026-12-07",
+			engineCommit: "e212bd5",
 			targetCommit: "588f92a"
 		},
 		tabLabel: "healthy-mini (fixture)",
@@ -10486,7 +10486,7 @@ var f = [
 			"Source: fixtures/healthy-mini in this repository",
 			"1 spec",
 			"Last commit: 2026-11-10",
-			"Diagnosed read-only on 2026-12-03"
+			"Diagnosed read-only on 2026-12-07"
 		],
 		status: "Self-check fixture",
 		counts: {

@@ -28,6 +28,12 @@ export interface Finding {
   meaning: string;
   evidence: Evidence[];
   detail?: string;
+  /**
+   * C2 only: which probe produced the finding (a = Node, b = module system,
+   * c = test framework). Structural; consumers must use it instead of parsing
+   * the display title.
+   */
+  probe?: "a" | "b" | "c";
 }
 
 /**

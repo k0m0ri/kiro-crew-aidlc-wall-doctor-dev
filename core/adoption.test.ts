@@ -274,6 +274,74 @@ describe("barriers and verdict", () => {
     );
   });
 
+  test("C2 barrier key does not depend on the display title", () => {
+    const c2 = (
+      title: string,
+      ev: Finding["evidence"],
+      probe?: Finding["probe"],
+    ): Finding => ({
+      ...finding("C2", "death-cause-likely", title),
+      evidence: ev,
+      ...(probe ? { probe } : {}),
+    });
+    const keysOf = (fs: Finding[]): string[] =>
+      synthetic(fs)
+        .barriers.filter((b) => b.id === "C2")
+        .map((b) => b.key);
+    const keyOf = (f: Finding): string | undefined => keysOf([f])[0];
+    const F = ".kiro/steering/tech.md";
+    // Evidence value present: key stays byte-identical to the old format.
+    const withValue = [{ file: F, line: 4, value: "Node 14" }];
+    assert.equal(
+      keyOf(c2("(a) Node 14 が矛盾", withValue, "a")),
+      "C2:.kiro/steering/tech.md:a:Node 14",
+    );
+    // Rewording, with or without the "(a)" prefix, does not move the key.
+    for (const t of ["(a) reworded", "reworded without prefix", "(b) wrong"])
+      assert.equal(
+        keyOf(c2(t, withValue, "a")),
+        "C2:.kiro/steering/tech.md:a:Node 14",
+      );
+    // The probe comes from the structured field, not from the title.
+    assert.equal(
+      keyOf(c2("(a) title says a", withValue, "b")),
+      "C2:.kiro/steering/tech.md:b:Node 14",
+    );
+    assert.equal(
+      keyOf(c2("(a) no probe field", withValue)),
+      "C2:.kiro/steering/tech.md:?:Node 14",
+    );
+    // No evidence value: exact fallback format, independent of the title.
+    const at = (line?: number): Finding["evidence"] => [
+      { file: F, ...(line === undefined ? {} : { line }) },
+    ];
+    assert.equal(
+      keyOf(c2("(b) 元のタイトル", at(4), "b")),
+      "C2:.kiro/steering/tech.md:b:line:4",
+    );
+    assert.equal(
+      keyOf(c2("言い換え（接頭辞なし）", at(4), "b")),
+      "C2:.kiro/steering/tech.md:b:line:4",
+    );
+    // Different lines stay separate; the same line is the same claim.
+    assert.deepEqual(
+      keysOf([c2("x", at(4), "b"), c2("y", at(9), "b"), c2("z", at(4), "b")]),
+      [
+        "C2:.kiro/steering/tech.md:b:line:4",
+        "C2:.kiro/steering/tech.md:b:line:9",
+      ],
+    );
+    // Missing line: findings of one file and probe do not collapse.
+    assert.deepEqual(
+      keysOf([c2("x", at(), "b"), c2("y", at(), "b"), c2("z", at(), "a")]),
+      [
+        "C2:.kiro/steering/tech.md:b:line:?#1",
+        "C2:.kiro/steering/tech.md:b:line:?#2",
+        "C2:.kiro/steering/tech.md:a:line:?#1",
+      ],
+    );
+  });
+
   test("C2 in a section that also carries rules stays a human decision", () => {
     const a = run({
       "package.json": PKG,
