@@ -601,6 +601,7 @@ export function checkC2(repo: Repo): Finding[] {
           axis: AXIS,
           id: "C2",
           severity: "death-cause-likely",
+          probe: "a",
           title: `(a) ${lineLabel(e)} の Node ${claimed} が実態（${nodeReal.value}）と矛盾`,
           meaning,
           evidence: [
@@ -630,6 +631,7 @@ export function checkC2(repo: Repo): Finding[] {
         axis: AXIS,
         id: "C2",
         severity: "death-cause-likely",
+        probe: "b",
         title: `(b) ${lineLabel(e)} は ${cjs ? "CommonJS" : "ESM"} と記述しているが実態は ${reality === "esm" ? "ESM" : "CommonJS"}`,
         meaning,
         evidence: [
@@ -662,6 +664,7 @@ export function checkC2(repo: Repo): Finding[] {
           axis: AXIS,
           id: "C2",
           severity: "death-cause-likely",
+          probe: "c",
           title: `(c) ${lineLabel(e)} は ${f.name} を挙げているが、依存は ${used.map((u) => u.name).join(", ")}`,
           meaning,
           evidence: [

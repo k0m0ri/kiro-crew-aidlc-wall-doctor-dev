@@ -56,7 +56,12 @@ export const PROVISIONAL_NOTE =
   "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない";
 
 export interface Barrier {
-  /** Stable key (no line numbers, so it survives rewrites). */
+  /**
+   * Stable key, derived from structure only (never from title or display
+   * text). C2 keys use the evidence value; only when that is missing do they
+   * fall back to the evidence line (`line:<n>`), the one position-dependent
+   * case: inserting lines above it changes that key.
+   */
   key: string;
   /** Source check id: one of BARRIER_KINDS (C2, C3, R3, H4, A2). */
   id: string;
@@ -225,12 +230,23 @@ function deriveBarriers(
         );
         if (e === undefined || e.file === "package.json") break;
         const file = e.file ?? "(steering)";
-        const probe = /^\(([abc])\)/.exec(f.title)?.[1] ?? "?";
-        // Key parts are structural only. Without an evidence value, fall back
-        // to the evidence line position, never to the display title.
-        const ident = e.value ?? `line:${e.line ?? "?"}`;
+        const probe = f.probe ?? "?";
+        // Key parts are structural only (f.title is never read). Without an
+        // evidence value there is no content to identify the claim, so fall
+        // back to the evidence line: the only structural position left, and
+        // it shifts if lines are inserted above. Value-less findings with
+        // different lines stay separate; the same line is the same claim and
+        // folds. A missing line gets an occurrence index so such findings of
+        // one file and probe do not collapse into one.
+        const base = `C2:${file}:${probe}:`;
+        let ident = e.value ?? `line:${e.line ?? "?"}`;
+        if (e.value === undefined && e.line === undefined) {
+          let i = 1;
+          while (out.has(`${base}${ident}#${i}`)) i++;
+          ident = `${ident}#${i}`;
+        }
         add({
-          key: `C2:${file}:${probe}:${ident}`,
+          key: `${base}${ident}`,
           id: "C2",
           title: f.title,
           asset: file,
