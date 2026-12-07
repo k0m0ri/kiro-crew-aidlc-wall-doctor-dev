@@ -60,7 +60,9 @@ export interface Barrier {
    * Stable key, derived from structure only (never from title or display
    * text). C2 keys use the evidence value; only when that is missing do they
    * fall back to the evidence line (`line:<n>`), the one position-dependent
-   * case: inserting lines above it changes that key.
+   * case: inserting lines above it changes that key. When even the line is
+   * missing, an occurrence index (`line:?#<n>`) keeps such findings of one
+   * file and probe distinct; that index depends on finding order.
    */
   key: string;
   /** Source check id: one of BARRIER_KINDS (C2, C3, R3, H4, A2). */
