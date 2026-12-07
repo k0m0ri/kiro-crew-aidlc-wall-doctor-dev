@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { treatmentScaffoldHash } from "./live-treatment.ts";
 import {
   createGateway,
   GATEWAY_PATHS,
@@ -18,6 +19,7 @@ import {
   findDiagnosis,
   memorySessionStore,
   panelStatus,
+  diagnosisJson,
   parseDiagnosisLine,
   parseSavedSession,
   storageSessionStore,
@@ -63,9 +65,14 @@ const resultLine = (
     generatedAt: "2026-11-21T00:00:00.000Z",
   })}`;
 
+const NODE_16 = {
+  code: "c2.node-mismatch",
+  params: { scope: "steering", claimed: "16", actual: "engines.node = >=20" },
+};
+
 const diagnosisLine = (over: Record<string, unknown> = {}) =>
   `${DIAGNOSIS_MARKER} ${JSON.stringify({
-    schema: "wall-doctor/diagnosis-result@1",
+    schema: "wall-doctor/diagnosis-result@2",
     target: CFG.target,
     targetName: "dead-memo-cli",
     verdictKey: "conditional",
@@ -84,21 +91,37 @@ const diagnosisLine = (over: Record<string, unknown> = {}) =>
       {
         key: "C2:a",
         id: "C2",
-        title: "Node 16",
+        reason: NODE_16,
         asset: "tech.md",
         remediation: "auto",
       },
       {
         key: "C2:b",
         id: "C2",
-        title: "CommonJS",
+        reason: {
+          code: "c2.module-mismatch",
+          params: { scope: "steering", claimed: "commonjs", actual: "esm" },
+        },
         asset: "tech.md",
         remediation: "auto",
       },
-      { key: "R3:x", id: "R3", title: "TBD left", remediation: "human" },
+      {
+        key: "R3:x",
+        id: "R3",
+        reason: {
+          code: "r3.unresolved-markers",
+          params: { file: "tech.md", count: 1 },
+        },
+        remediation: "human",
+      },
     ],
-    unconfirmedTarget: [{ message: "spec unread", assets: ["spec.md"] }],
-    verdictReasons: ["provisional"],
+    unconfirmedTarget: [
+      {
+        reason: { code: "unconfirmed.unreadable-file", params: {} },
+        assets: ["spec.md"],
+      },
+    ],
+    verdictReasons: [{ code: "verdict.provisional", params: {} }],
     aidlc: { present: false, versions: [] },
     generatedAt: "2026-11-21T01:00:00.000Z",
     ...over,
@@ -243,6 +266,8 @@ test("start creates a diagnostician slot and sends the prompt; the dry run shows
   assert.equal(s.pending[0]!.command.kind, "dry-run");
   assert.equal(s.pending[0]!.command.approvable, true);
   assert.equal(s.live, undefined);
+  // The run records its brief's scaffold hash, also in the saved record.
+  assert.equal(s.scaffoldHash, treatmentScaffoldHash());
 });
 
 test("approve sends approveAction on the slot route and only then runs; the measured result shows as live", async () => {
@@ -706,17 +731,80 @@ test("a line the core prints for a real repo parses back field for field", () =>
   assert.equal(d.evaluation, "static");
 });
 
+test("an @1 diagnosis line (records before Issue #4) is read with its prose kept as recorded text", () => {
+  const v1 = {
+    schema: "wall-doctor/diagnosis-result@1",
+    barriers: [
+      { key: "C2:a", id: "C2", title: "Node 16", remediation: "auto" },
+    ],
+    unconfirmedTarget: [{ message: "spec unread", assets: ["spec.md"] }],
+    verdictReasons: ["provisional"],
+  };
+  const d = parseDiagnosisLine(diagnosisLine(v1));
+  assert.ok(d);
+  assert.equal(d.schema, "wall-doctor/diagnosis-result@1");
+  assert.deepEqual(d.barriers[0]!.reason, {
+    code: "recorded-text",
+    params: { text: "Node 16" },
+  });
+  assert.deepEqual(d.verdictReasons, [
+    { code: "recorded-text", params: { text: "provisional" } },
+  ]);
+  // Written back in its own schema, byte for byte what was parsed.
+  assert.equal(
+    `${DIAGNOSIS_MARKER} ${JSON.stringify(diagnosisJson(d))}`,
+    diagnosisLine(v1),
+  );
+  // An @1 line never carries a reason object.
+  assert.equal(
+    parseDiagnosisLine(
+      diagnosisLine({
+        ...v1,
+        verdictReasons: [{ code: "verdict.provisional", params: {} }],
+      }),
+    ),
+    null,
+  );
+});
+
 test("drifted diagnosis lines are refused, a missing one is just absent", () => {
   assert.ok(parseDiagnosisLine(diagnosisLine()));
+  const ok = { code: "verdict.provisional", params: {} };
   for (const over of [
-    { schema: "wall-doctor/diagnosis-result@2" },
+    { schema: "wall-doctor/diagnosis-result@3" },
+    // an @2 body labelled @1 (no titles), and @1 prose in an @2 line
+    { schema: "wall-doctor/diagnosis-result@1" },
+    { verdictReasons: ["provisional"] },
+    // unknown code, another family's code, extra or missing parameters
+    { verdictReasons: [{ code: "verdict.great", params: {} }] },
+    { verdictReasons: [{ ...ok, code: "c3.missing-paths" }] },
+    { verdictReasons: [{ ...ok, params: { text: "x" } }] },
+    { verdictReasons: [{ code: "verdict.tool-unconfirmed", params: {} }] },
+    { verdictReasons: [{ ...ok, text: "x" }] },
+    {
+      barriers: [{ key: "k", id: "C2", reason: ok, remediation: "auto" }],
+    },
+    {
+      barriers: [{ key: "k", id: "C2", title: "t", remediation: "auto" }],
+    },
+    { unconfirmedTarget: [{ reason: ok, assets: [] }] },
+    { unconfirmedTarget: [{ message: "spec unread", assets: [] }] },
     { verdictKey: "adopt" },
     { provisional: false },
     { evaluation: "measured" },
     { counts: { total: 1 } },
     { barriersByKind: { C2: "2" } },
-    { barriers: [{ key: "k", id: "C2", title: "t", remediation: "maybe" }] },
-    { unconfirmedTarget: [{ message: 1, assets: [] }] },
+    {
+      barriers: [{ key: "k", id: "C2", reason: NODE_16, remediation: "maybe" }],
+    },
+    {
+      unconfirmedTarget: [
+        {
+          reason: { code: "unconfirmed.unreadable-file", params: {} },
+          assets: [1],
+        },
+      ],
+    },
     { aidlc: { present: "no", versions: [] } },
     { generatedAt: 7 },
   ])

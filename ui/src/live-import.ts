@@ -21,6 +21,7 @@ import {
   type PendingApproval,
 } from "./gateway.ts";
 import { IMPORTS_DIR_NAME, NONCE, randomNonce } from "./imports-area.ts";
+import { SCAFFOLD_INPUTS, scaffoldHash } from "./scaffold.ts";
 import { listFromRows, type ImportList } from "./live-imports-list.ts";
 
 /** Must match core/import.ts IMPORT_MARKER / IMPORT_FAILED_MARKER / IMPORT_SCHEMA. */
@@ -140,6 +141,16 @@ export function buildImportPrompt(
     "Rules: run no shell command other than this one, and no other tool either: do not read, grep or list the clone, and do not diagnose or modify it. Never push, open pull requests or issues, or send anything to the source repository or any external service.",
   ].join("\n");
 }
+
+/** The import brief's scaffold hash (scaffold.ts): buildImportPrompt with placeholders. */
+export const importScaffoldHash = (): string =>
+  scaffoldHash([
+    buildImportPrompt(
+      SCAFFOLD_INPUTS.appDir,
+      SCAFFOLD_INPUTS.url,
+      SCAFFOLD_INPUTS.nonce,
+    ),
+  ]);
 
 // --- The command the agent asks to run ---------------------------------------
 
@@ -592,6 +603,11 @@ export interface ImportState {
   slot?: string;
   /** The import session was picked up again on mount. */
   rediscovered?: boolean;
+  /**
+   * The scaffold hash of the brief the session was started with (scaffold.ts);
+   * a picked-up session's brief matched the current template exactly.
+   */
+  scaffoldHash?: string;
   pending: PendingImport[];
   /** Read from the approved command's own tool output. */
   imported?: Imported;
@@ -862,6 +878,7 @@ export function createLiveImport(
           appDir: found.appDir,
           url: found.url,
           rediscovered: true,
+          scaffoldHash: importScaffoldHash(),
           pending: [],
           imported: undefined,
           relayed: undefined,
@@ -905,6 +922,7 @@ export function createLiveImport(
         url: u.url,
         slot: undefined,
         rediscovered: false,
+        scaffoldHash: importScaffoldHash(),
         pending: [],
         imported: undefined,
         relayed: undefined,

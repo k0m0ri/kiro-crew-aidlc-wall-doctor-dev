@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { clip, isRecord, parseJson } from "../repo.ts";
 import type { Repo } from "../repo.ts";
+import { reason, reasonText } from "../reasons.ts";
 import type { Evidence, Finding } from "../types.ts";
 import {
   AGENTS_DIR,
@@ -745,11 +746,13 @@ export function checkH4(repo: Repo): Finding[] {
   const out: Finding[] = [];
   for (const p of parsedSettings) {
     if (p.error === undefined) continue;
+    const r = reason("h4.settings-unparseable", { file: p.file });
     out.push({
       axis: AXIS,
       id: "H4",
       severity: "sign",
-      title: `${p.file} がJSONとしてparseできない`,
+      reason: r,
+      title: reasonText(r),
       meaning,
       evidence: [{ file: p.file, value: clip(p.error) }],
       detail,
@@ -774,11 +777,13 @@ export function checkH4(repo: Repo): Finding[] {
       // A missing relative path is a defect, except for a Crew app agent:
       // where Crew starts the command from is not documented.
       const dead = pathLike && !isAbs && !s.crew;
+      const r = reason("h4.mcp-command-missing", { server: name });
       out.push({
         axis: AXIS,
         id: "H4",
         severity: dead ? "death-cause-likely" : "sign",
-        title: `MCP server「${name}」の command が対象リポジトリに見つからない`,
+        reason: r,
+        title: reasonText(r),
         meaning,
         evidence: [
           { file: s.file, value: `mcpServers.${name}.command = "${cmd}"` },

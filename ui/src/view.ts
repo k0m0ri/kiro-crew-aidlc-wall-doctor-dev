@@ -30,6 +30,7 @@ import {
   type LiveState,
   type PanelStatus,
 } from "./live-treatment.ts";
+import { en, reasonLine, type Messages } from "./i18n/index.ts";
 
 export type Tone = "green" | "gray" | "red" | "yellow" | "slate";
 
@@ -41,30 +42,10 @@ export const ADOPTION_VERDICT_VIEW: Record<
   AdoptionVerdictKey,
   { label: string; symbol: string; tone: Tone; blurb: string }
 > = {
-  adoptable: {
-    label: "Adoptable",
-    symbol: "✓",
-    tone: "green",
-    blurb: "No blocking barriers and nothing target-specific left unconfirmed.",
-  },
-  conditional: {
-    label: "Conditional",
-    symbol: "!",
-    tone: "yellow",
-    blurb: "Adoptable once the listed barriers are removed and confirmed.",
-  },
-  "not-feasible": {
-    label: "Not yet",
-    symbol: "✕",
-    tone: "red",
-    blurb: "Adoption needs a rebuild of the project's rules, not a fix-up.",
-  },
-  undeterminable: {
-    label: "Undeterminable",
-    symbol: "?",
-    tone: "gray",
-    blurb: "Not enough material to judge adoption.",
-  },
+  adoptable: { ...en.verdict.adoptable, symbol: "✓", tone: "green" },
+  conditional: { ...en.verdict.conditional, symbol: "!", tone: "yellow" },
+  "not-feasible": { ...en.verdict["not-feasible"], symbol: "✕", tone: "red" },
+  undeterminable: { ...en.verdict.undeterminable, symbol: "?", tone: "gray" },
 };
 
 // --- Trust of a shown value ------------------------------------------------
@@ -153,52 +134,30 @@ export function verdictDrivers(
   return [...barriers, ...unconfirmed];
 }
 
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-/** One-line summary for the sticky verdict bar. */
+/** One-line summary for the sticky verdict bar (English; the page uses its catalog's summary). */
 export function verdictSummary(a: Pick<AdoptionData, "counts">): string {
-  const c = a.counts;
-  const parts = [
-    `${plural(c.total, "barrier")} (${c.auto} auto, ${c.human} human)`,
-  ];
-  if (c.unconfirmedTarget > 0)
-    parts.push(`${c.unconfirmedTarget} target-specific unconfirmed`);
-  return parts.join(" · ");
+  return en.summary(a.counts);
 }
 
 export const REMEDIATION_VIEW: Record<
   AdoptionBarrier["remediation"],
   { label: string; tone: Tone; meaning: string }
 > = {
-  auto: {
-    label: "auto-fixable",
-    tone: "green",
-    meaning:
-      "A Wall Doctor treatment can remove this barrier: only after you approve it, and only in a copy of the project.",
-  },
-  human: {
-    label: "needs human judgment",
-    tone: "yellow",
-    meaning:
-      "No treatment removes this barrier: a person has to decide or fix it in the project.",
-  },
+  auto: { ...en.remediation.auto, tone: "green" },
+  human: { ...en.remediation.human, tone: "yellow" },
 };
 
 // --- Wording that explains a label where it first appears (Issue #139) ------
 
 /** Hover text of the "target-specific unconfirmed" pill. */
-export const UNCONFIRMED_TARGET_MEANING =
-  "Wall Doctor could not check this inside the repository. Confirm it by hand; until then it counts against the verdict.";
+export const UNCONFIRMED_TARGET_MEANING = en.unconfirmedPill.meaning;
 
 /**
  * The verdict and Construction readiness are separate: the verdict is about
  * adopting AI-DLC, while build and test only matter later, in AI-DLC's
  * Construction phase (core/adoption.ts deriveConstruction).
  */
-export const CONSTRUCTION_NOTE =
-  "The verdict covers adopting AI-DLC only. Whether the project builds and its tests pass matters later, in AI-DLC's Construction phase, and is not part of the verdict.";
+export const CONSTRUCTION_NOTE = en.hero.constructionNote;
 
 /** Where an asset lands on the AI-DLC side (core/inventory.ts Receptacle). */
 export const RECEPTACLE_MEANING: Record<string, string> = {
@@ -686,11 +645,7 @@ export function liveEntryView(s: LiveState): LiveEntryView {
   const name = s.config ? targetName(s.config.target) : undefined;
   const diagnosis = s.diagnosis?.diagnosis;
   return {
-    tabLabel: !name
-      ? "Live session"
-      : diagnosis
-        ? `Live diagnosis: ${name}`
-        : `Live session: ${name}`,
+    tabLabel: en.header.liveTab(name, diagnosis !== undefined),
     targetName: name,
     targetPath: s.config?.target,
     status: panelStatus(s),
@@ -721,18 +676,31 @@ export function barrierKindRows(
   });
 }
 
-/** The live diagnosis in the shape the verdict helpers read. */
+/**
+ * The live diagnosis in the shape the verdict helpers read, its reasons
+ * rendered in the catalog's language (the line itself holds codes only).
+ */
 export function liveAdoptionView(
   d: LiveDiagnosis,
-): Pick<AdoptionData, "barriers" | "unconfirmed" | "counts"> {
+  m: Messages,
+): Pick<AdoptionData, "barriers" | "unconfirmed" | "counts"> & {
+  verdictReasons: string[];
+} {
   return {
-    barriers: d.barriers,
+    barriers: d.barriers.map((b) => ({
+      key: b.key,
+      id: b.id,
+      title: reasonLine(m, b.reason),
+      ...(b.asset !== undefined ? { asset: b.asset } : {}),
+      remediation: b.remediation,
+    })),
     unconfirmed: d.unconfirmedTarget.map((u) => ({
       scope: "target",
-      message: u.message,
+      message: reasonLine(m, u.reason),
       assets: u.assets,
     })),
     counts: d.counts,
+    verdictReasons: d.verdictReasons.map((r) => reasonLine(m, r)),
   };
 }
 

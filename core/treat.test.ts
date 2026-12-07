@@ -397,7 +397,7 @@ describe("CLI", () => {
       const j = JSON.parse(line.slice(DIAGNOSIS_MARKER.length + 1));
       const expected = runAdoptionEvaluation(dir).adoption;
       assert.equal(j.schema, DIAGNOSIS_SCHEMA);
-      assert.equal(j.schema, "wall-doctor/diagnosis-result@1");
+      assert.equal(j.schema, "wall-doctor/diagnosis-result@2");
       assert.equal(j.target, dir);
       assert.equal(j.verdictKey, expected.verdict.key);
       assert.equal(j.provisional, true);
@@ -408,6 +408,14 @@ describe("CLI", () => {
       for (const b of expected.barriers) byKind[b.id] = (byKind[b.id] ?? 0) + 1;
       assert.deepEqual(j.barriersByKind, byKind);
       assert.equal(j.barriers.length, expected.counts.total);
+      // Language-neutral: reasons, never the engine's prose.
+      assert.deepEqual(
+        j.barriers.map((b: { reason: unknown }) => b.reason),
+        expected.barriers.map((b) => b.reason),
+      );
+      assert.deepEqual(j.verdictReasons, expected.verdict.reasonCodes);
+      assert.ok(!line.includes(expected.verdict.reasons[0]!));
+      for (const b of j.barriers) assert.equal("title" in b, false);
     });
   });
 

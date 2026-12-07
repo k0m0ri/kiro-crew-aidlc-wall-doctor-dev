@@ -47,6 +47,7 @@ const cfg = (target: string): LiveConfig => ({
 
 const DX = (target: string, generatedAt = "2026-11-22T13:05:00.000Z") =>
   ({
+    schema: DIAGNOSIS_SCHEMA,
     target,
     targetName: target.split("/").at(-1)!,
     verdictKey: "conditional",
@@ -62,10 +63,18 @@ const DX = (target: string, generatedAt = "2026-11-22T13:05:00.000Z") =>
     },
     barriersByKind: { R3: 1 },
     barriers: [
-      { key: "R3:x", id: "R3", title: "TBD left", remediation: "human" },
+      {
+        key: "R3:x",
+        id: "R3",
+        reason: {
+          code: "r3.unresolved-markers",
+          params: { file: ".kiro/steering/p.md", count: 1 },
+        },
+        remediation: "human",
+      },
     ],
     unconfirmedTarget: [],
-    verdictReasons: ["provisional"],
+    verdictReasons: [{ code: "verdict.provisional", params: {} }],
     aidlc: { present: false, versions: [] },
     generatedAt,
   }) satisfies LiveDiagnosis;
@@ -280,12 +289,12 @@ test("App.tsx renders one recorded-result pulldown fed by recordedOptions, and t
   );
   // The Live session is its own button, outside the pulldown.
   const header = t.slice(
-    t.indexOf('aria-label="Dataset"'),
-    t.indexOf("</div>", t.indexOf('aria-label="Dataset"')),
+    t.indexOf("aria-label={m.header.datasetGroup}"),
+    t.indexOf("</div>", t.indexOf("aria-label={m.header.datasetGroup}")),
   );
   assert.match(
     header,
-    /<Btn onClick=\{\(\) => setId\(LIVE_ENTRY_ID\)\} disabled=\{onLive\}>\s*\{liveView\.tabLabel\}\s*<\/Btn>/,
+    /<Btn onClick=\{\(\) => setId\(LIVE_ENTRY_ID\)\} disabled=\{onLive\}>\s*\{m\.header\.liveTab\(\s*liveView\.targetName,\s*liveView\.diagnosis !== undefined,?\s*\)\}\s*<\/Btn>/,
   );
   // No per-dataset button row any more.
   assert.doesNotMatch(t, /DATASETS\.map/);
@@ -503,7 +512,7 @@ test("App.tsx: a selected check-in is shown read-only through the live diagnosis
   // The hero replaces the Live chip and the session provenance when an origin is given.
   const hero = fn("LiveDiagnosisHero");
   assert.match(hero, /origin \? origin\.chip : <LiveChip v=\{v\} \/>/);
-  assert.match(hero, /origin \? \(\s*origin\.provenance/);
+  assert.match(hero, /origin\s*\?\s*origin\.provenance/);
   assert.match(fn("BotCheckinChip"), /Bot check-in · weekly watch/);
 });
 
@@ -691,9 +700,9 @@ test("App.tsx header: title block first, the dataset picker row always on its ow
   const picker = header.slice(row);
   assert.match(
     picker,
-    /flexWrap: "wrap",[\s\S]*role="group"\s+aria-label="Dataset"\s*>\s*<RecordedPulldown[\s\S]*?\/>\s*<Btn onClick=\{\(\) => setId\(LIVE_ENTRY_ID\)\} disabled=\{onLive\}>/,
+    /flexWrap: "wrap",[\s\S]*role="group"\s+aria-label=\{m\.header\.datasetGroup\}\s*>\s*<RecordedPulldown[\s\S]*?\/>\s*<Btn onClick=\{\(\) => setId\(LIVE_ENTRY_ID\)\} disabled=\{onLive\}>/,
   );
-  assert.equal(src.split('aria-label="Dataset"').length - 1, 1);
+  assert.equal(src.split("aria-label={m.header.datasetGroup}").length - 1, 1);
 });
 
 // --- Rules since observation start (Issue #121) -----------------------------------

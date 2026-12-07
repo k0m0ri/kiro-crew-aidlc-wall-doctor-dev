@@ -28,6 +28,7 @@ import {
   type HistoryStats,
 } from "./gateway.ts";
 import { NONCE, randomNonce } from "./imports-area.ts";
+import { SCAFFOLD_INPUTS, scaffoldHash } from "./scaffold.ts";
 import type { PendingImport } from "./live-import.ts";
 import {
   CHECKIN_LIST_MAX_PAGES,
@@ -105,8 +106,27 @@ const PURPOSE: Record<PinnedRequest["kind"], string> = {
     "It deletes the imported project's clone from Wall Doctor's imports area, its check-in records and its watch registry entry. Nothing outside Wall Doctor's area is touched.",
 };
 
-/** What the run is called in messages. */
-export const RUN_LABEL: Record<PinnedRequest["kind"], string> = {
+/**
+ * What the brief calls the run, in its first line (Issue #4: split from the
+ * page's labels). Canonical English and never taken from a UI string: the
+ * brief is the approval anchor (pinnedFromPrompt matches it exactly), so a
+ * label change on the page must not change it. Run identity is the request
+ * kind; the page's labels are the catalog's `run` entries (ui/src/i18n).
+ */
+const BRIEF_RUN_NAME: Record<PinnedRequest["kind"], string> = {
+  "watch-add": "bot watch registration",
+  "watch-set": "bot watch change",
+  "watch-list": "bot watch state",
+  "list-checkins": "bot check-in listing",
+  "remove-import": "delete",
+};
+
+/**
+ * What the run is called in this module's status and error messages
+ * (PinnedRunState.error), which are English until they move to codes. Not
+ * used in the brief.
+ */
+export const RUN_MESSAGE_LABEL: Record<PinnedRequest["kind"], string> = {
   "watch-add": "Bot watch registration",
   "watch-set": "Bot watch change",
   "watch-list": "Bot watch state",
@@ -123,7 +143,7 @@ export function buildPinnedPrompt(
   const cmd = pinnedCommand(appDir, r, nonce);
   if (!cmd) return "";
   return [
-    `Wall Doctor ${RUN_LABEL[r.kind].toLowerCase()}, started from the dashboard. Follow these steps exactly.`,
+    `Wall Doctor ${BRIEF_RUN_NAME[r.kind]}, started from the dashboard. Follow these steps exactly.`,
     "",
     `1. Run exactly this command. ${PURPOSE[r.kind]} It waits for the human's approval in the dashboard.`,
     `   ${cmd}`,
@@ -133,6 +153,33 @@ export function buildPinnedPrompt(
     "Rules: run no shell command other than this one, and no other tool either: do not read, grep or list anything yourself. Never push, open pull requests or issues, or send anything to any external service.",
   ].join("\n");
 }
+
+/** Placeholder requests the pinned scaffolds are rendered with (scaffold.ts). */
+const SCAFFOLD_REQUEST: Record<PinnedRequest["kind"], PinnedRequest> = {
+  "watch-add": {
+    kind: "watch-add",
+    path: SCAFFOLD_INPUTS.target,
+    diagnosedAt: SCAFFOLD_INPUTS.at,
+  },
+  "watch-set": {
+    kind: "watch-set",
+    projectKey: SCAFFOLD_INPUTS.projectKey,
+    watched: true,
+  },
+  "watch-list": { kind: "watch-list" },
+  "list-checkins": { kind: "list-checkins", page: 0 },
+  "remove-import": { kind: "remove-import", path: SCAFFOLD_INPUTS.importDir },
+};
+
+/** The scaffold hash of a pinned-command run of this kind (one brief template per kind). */
+export const pinnedScaffoldHash = (kind: PinnedRequest["kind"]): string =>
+  scaffoldHash([
+    buildPinnedPrompt(
+      SCAFFOLD_INPUTS.appDir,
+      SCAFFOLD_REQUEST[kind],
+      SCAFFOLD_INPUTS.nonce,
+    ),
+  ]);
 
 /**
  * The request, checkout and nonce of a prompt this page sent
@@ -373,6 +420,8 @@ export interface PinnedRunState {
   appDir?: string;
   /** The run's own session (never the treatment, import or listing session). */
   slot?: string;
+  /** The scaffold hash of the brief this run was started with (scaffold.ts). */
+  scaffoldHash?: string;
   pending: PendingImport[];
   /** The adopted result (phase "done"). */
   output?: PinnedOutput;
@@ -419,7 +468,8 @@ export function createPinnedRun(opts: {
     state = { ...state, ...patch };
     for (const fn of subs) fn();
   };
-  const label = () => (state.request ? RUN_LABEL[state.request.kind] : "Run");
+  const label = () =>
+    state.request ? RUN_MESSAGE_LABEL[state.request.kind] : "Run";
   const timedOut = () => now().getTime() - waitingSince >= PINNED_TIMEOUT_MS;
 
   const outcome = (
@@ -634,10 +684,11 @@ export function createPinnedRun(opts: {
           request,
           appDir: undefined,
           slot: undefined,
+          scaffoldHash: undefined,
           pending: [],
           output: undefined,
           stats: undefined,
-          error: `${RUN_LABEL[request.kind]}: the Wall Doctor checkout or the project path is not usable (absolute path of letters, digits and . _ - / only).`,
+          error: `${RUN_MESSAGE_LABEL[request.kind]}: the Wall Doctor checkout or the project path is not usable (absolute path of letters, digits and . _ - / only).`,
         });
         return;
       }
@@ -647,6 +698,7 @@ export function createPinnedRun(opts: {
         request,
         appDir: norm(appDir),
         slot: undefined,
+        scaffoldHash: pinnedScaffoldHash(request.kind),
         pending: [],
         output: undefined,
         stats: undefined,
@@ -676,7 +728,7 @@ export function createPinnedRun(opts: {
             phase: "failed",
             failure: "not-started",
             pending: [],
-            error: `${RUN_LABEL[request.kind]}: session not started: ${message(e)}`,
+            error: `${RUN_MESSAGE_LABEL[request.kind]}: session not started: ${message(e)}`,
           });
           return;
         }
@@ -996,7 +1048,7 @@ export function createBotWatch(opts: {
       patch({
         listing: {
           ...state.listing,
-          error: `${RUN_LABEL["list-checkins"]}: the check ran, but its first page gave no usable result, so nothing was adopted (${lost}).`,
+          error: `${RUN_MESSAGE_LABEL["list-checkins"]}: the check ran, but its first page gave no usable result, so nothing was adopted (${lost}).`,
         },
       });
       return;
@@ -1007,7 +1059,7 @@ export function createBotWatch(opts: {
       patch({
         listing: {
           ...state.listing,
-          error: `${RUN_LABEL["list-checkins"]}: the pages put together conflict; none was used.`,
+          error: `${RUN_MESSAGE_LABEL["list-checkins"]}: the pages put together conflict; none was used.`,
         },
       });
       return;

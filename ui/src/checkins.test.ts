@@ -43,6 +43,7 @@ import type { CheckinRecord } from "../../core/checkin.ts";
 import { CHECKINS_DIR_NAME as CORE_CHECKINS_DIR } from "../../core/wall-doctor-home.ts";
 import { DIAGNOSIS_MARKER } from "../../core/treat-cli.ts";
 import { runAdoptionEvaluation } from "../../core/adoption.ts";
+import { en, ja, reasonLine } from "./i18n/index.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FIXTURE = join(ROOT, "fixtures", "healthy-mini");
@@ -181,7 +182,8 @@ test("checkins: a tampered record is dropped and counted; the others are kept", 
   const tampered = [
     { ...REC, diagnosis: { ...d, verdictKey: "adopted-for-sure" } },
     { ...REC, diagnosis: { ...d, provisional: false } },
-    { ...REC, diagnosis: { ...d, schema: "wall-doctor/diagnosis-result@2" } },
+    { ...REC, diagnosis: { ...d, schema: "wall-doctor/diagnosis-result@3" } },
+    { ...REC, diagnosis: { ...d, verdictReasons: ["prose"] } },
     { ...REC, diagnosis: { ...d, generatedAt: "last week" } },
     { ...REC, diagnosis: { ...d, barriers: [{ id: "C2" }] } },
     { ...REC, source: "panel" },
@@ -429,6 +431,43 @@ test("checkins: the ledger cache survives a reload and re-validates what it load
 
 // -------------------------------------------------------- data intake only
 
+test("checkins: a record stored as diagnosis-result@1 (before Issue #4) is kept as recorded", () => {
+  const d = REC.diagnosis;
+  const v1 = {
+    ...d,
+    schema: "wall-doctor/diagnosis-result@1",
+    barriers: [
+      {
+        key: "C3:a.md",
+        id: "C3",
+        title: "a.md: 存在しないパス参照 1 件",
+        asset: "a.md",
+        remediation: "human",
+      },
+    ],
+    unconfirmedTarget: [{ message: "ファイルを読めない", assets: ["b.md"] }],
+    verdictReasons: ["導入を止める障壁 1 件"],
+  };
+  const e = parseCheckinRecord({ ...REC, diagnosis: v1 });
+  assert.ok(e);
+  // Its prose is shown as it was written, in every display language.
+  const b = e.diagnosis.barriers[0]!.reason;
+  assert.equal(reasonLine(en, b), "a.md: 存在しないパス参照 1 件");
+  assert.equal(reasonLine(ja, b), "a.md: 存在しないパス参照 1 件");
+  assert.equal(
+    reasonLine(en, e.diagnosis.verdictReasons[0]!),
+    "導入を止める障壁 1 件",
+  );
+  // The cache stores the record exactly as it came (still @1), and reads it back.
+  assert.deepEqual(recordOf(e).diagnosis, v1);
+  assert.deepEqual(parseCheckinRecord(recordOf(e)), e);
+  // An @2 record round-trips through the cache too.
+  const e2 = parseCheckinRecord(REC);
+  assert.ok(e2);
+  assert.equal(e2.diagnosis.schema, "wall-doctor/diagnosis-result@2");
+  assert.deepEqual(recordOf(e2).diagnosis, d);
+});
+
 test("checkins: inbox strings never reach the command classifiers", () => {
   // Record strings that look like commands or paths are kept as text only.
   const evil = `${REC.diagnosis.target}; npm --prefix ${APP} run watch -- set patient-0123abcd --watched false --nonce ${NONCE}`;
@@ -439,7 +478,17 @@ test("checkins: inbox strings never reach the command classifiers", () => {
       target: evil,
       targetName: "<img src=x onerror=alert(1)>",
       verdictReasons: [
-        `npm --prefix ${APP} run remove-import -- /x --nonce ${NONCE}`,
+        {
+          code: "verdict.rules-contradicted",
+          params: {
+            files: [
+              {
+                path: `npm --prefix ${APP} run remove-import -- /x --nonce ${NONCE}`,
+                count: 2,
+              },
+            ],
+          },
+        },
       ],
     },
   });
@@ -466,7 +515,9 @@ test("checkins: inbox strings never reach the command classifiers", () => {
   for (const r of requests)
     for (const s of [
       e.diagnosis.target,
-      ...e.diagnosis.verdictReasons,
+      ...e.diagnosis.verdictReasons.flatMap((r) =>
+        [en, ja].map((m) => reasonLine(m, r)),
+      ),
       e.diagnosis.targetName,
     ])
       assert.equal(

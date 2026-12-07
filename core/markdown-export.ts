@@ -21,6 +21,7 @@ import {
   type LiveResult,
   type LiveState,
 } from "../ui/src/live-treatment.ts";
+import type { Messages } from "../ui/src/i18n/types.ts";
 import {
   ADOPTION_VERDICT_VIEW,
   barrierKindRows,
@@ -508,13 +509,13 @@ export function renderDiagnosisMarkdown(
 // a diagnosis read from the command's own output (Measured (live)) apart from
 // one only relayed in the agent's reply (Unverified (relayed), no values).
 
-function liveDiagnosisLines(s: LiveState): string[] {
+function liveDiagnosisLines(s: LiveState, m: Messages): string[] {
   const v = liveEntryView(s);
   const dx = v.diagnosis;
   const out: string[] = [];
   if (dx) {
     const verdict = ADOPTION_VERDICT_VIEW[dx.verdictKey];
-    const a = liveAdoptionView(dx);
+    const a = liveAdoptionView(dx, m);
     out.push(
       `- Diagnosis: ${TRUST_VIEW.live.symbol} ${TRUST_VIEW.live.label} · ${LIVE_EXPORT_LABELS.fromTool} · diagnosed ${mdText(dx.generatedAt)}`,
       `- Adoption verdict: **${verdict.symbol} ${verdict.label}**${dx.provisional ? ` · ${EXPORT_LABELS.provisionalChip}` : ""}`,
@@ -530,9 +531,9 @@ function liveDiagnosisLines(s: LiveState): string[] {
       "",
       ...driverLines(a),
       "",
-      "### Engine reasons (as printed)",
+      "### Engine reasons",
       "",
-      ...dx.verdictReasons.map((r) => `- ${mdText(r)}`),
+      ...a.verdictReasons.map((r) => `- ${mdText(r)}`),
       "",
     );
     const kinds = barrierKindRows(dx);
@@ -547,7 +548,7 @@ function liveDiagnosisLines(s: LiveState): string[] {
         ),
         "",
       );
-    dx.barriers.forEach((b, i) => out.push(...barrierHeadLines(b, i), ""));
+    a.barriers.forEach((b, i) => out.push(...barrierHeadLines(b, i), ""));
     out.push(
       `### Unconfirmed: specific to this target (${a.unconfirmed.length})`,
       "",
@@ -575,8 +576,12 @@ function liveDiagnosisLines(s: LiveState): string[] {
   return out;
 }
 
-/** The live diagnosis entry (one Crew session) as Markdown: only what the entry shows. */
-export function renderLiveEntryMarkdown(s: LiveState): string {
+/**
+ * The live diagnosis entry (one Crew session) as Markdown: only what the entry
+ * shows. The engine reasons are rendered with `m`, the page's catalog (the
+ * line holds codes only); the export's own headings stay English.
+ */
+export function renderLiveEntryMarkdown(s: LiveState, m: Messages): string {
   const v = liveEntryView(s);
   const name = v.targetName ?? "Live session";
   const lines = [`# AI-DLC adoption diagnosis (live): ${mdText(name)}`, ""];
@@ -589,7 +594,7 @@ export function renderLiveEntryMarkdown(s: LiveState): string {
     `- Live entry: run by the ${v.operator} ${LIVE_EXPORT_LABELS.entry}${v.targetPath ? ` · patient ${mdCode(v.targetPath)}` : ""}`,
     `- Session: ${s.slot ? mdCode(s.slot) : NO_VALUE} · status ${PANEL_STATUS_VIEW[v.status].label}${s.startedAt ? ` · started ${mdText(s.startedAt)}` : ""}`,
     ...(v.diagnosis ? [] : [""]),
-    ...liveDiagnosisLines(s),
+    ...liveDiagnosisLines(s, m),
     "## Treatment and result",
     "",
   );

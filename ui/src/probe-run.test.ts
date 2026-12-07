@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { probeScaffoldHash } from "./probe-run.ts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -634,6 +635,12 @@ test("a whole panel run: prepare (probe-runner), task (probe-worker), score (pro
   assert.equal(s2.phase, "task");
   const task = s2.saved!.slots.task!;
   assert.ok(task.startsWith(PROBE_SLOT_PREFIX.task));
+  // Each step records its brief's scaffold hash with its slot.
+  assert.deepEqual(s2.saved!.scaffolds, {
+    prepare: probeScaffoldHash("prepare"),
+    task: probeScaffoldHash("task"),
+  });
+  assert.deepEqual(r.store.load()!.scaffolds, s2.saved!.scaffolds);
   assert.equal(r.h.agents.get(task), PROBE_WORKER_AGENT);
   assert.equal(
     r.h.sends().at(-1)!.body.message,

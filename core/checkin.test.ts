@@ -256,7 +256,14 @@ test("record-checkin: a record over MAX_CHECKIN_BYTES fails loudly and writes no
         ...ev.adoption,
         verdict: {
           ...ev.adoption.verdict,
-          reasons: ["x".repeat(MAX_CHECKIN_BYTES)],
+          reasonCodes: [
+            {
+              code: "verdict.rules-contradicted",
+              params: {
+                files: [{ path: "x".repeat(MAX_CHECKIN_BYTES), count: 2 }],
+              },
+            },
+          ],
         },
       },
     });
@@ -398,9 +405,35 @@ test("check-in records: the validators accept only the exact schemas", () => {
       now: at(T0),
     });
     const d = record.diagnosis;
+    assert.equal(d.schema, "wall-doctor/diagnosis-result@2");
     assert.deepEqual(validateDiagnosis(d), d);
+    const reasonOk = { code: "verdict.adoptable", params: {} };
     for (const bad of [
-      { ...d, schema: "wall-doctor/diagnosis-result@2" },
+      { ...d, schema: "wall-doctor/diagnosis-result@3" },
+      // @1 prose in an @2 object, and an @2 object labelled @1
+      { ...d, verdictReasons: ["理由"] },
+      { ...d, schema: "wall-doctor/diagnosis-result@1" },
+      // unknown code, wrong family, extra or mistyped parameter
+      { ...d, verdictReasons: [{ code: "verdict.great", params: {} }] },
+      { ...d, verdictReasons: [{ code: "c3.missing-paths", params: {} }] },
+      { ...d, verdictReasons: [{ ...reasonOk, params: { x: 1 } }] },
+      { ...d, verdictReasons: [{ ...reasonOk, text: "理由" }] },
+      {
+        ...d,
+        verdictReasons: [
+          { code: "verdict.tool-unconfirmed", params: { count: "1" } },
+        ],
+      },
+      {
+        ...d,
+        barriers: [
+          { key: "k", id: "C2", reason: reasonOk, remediation: "human" },
+        ],
+      },
+      {
+        ...d,
+        unconfirmedTarget: [{ reason: reasonOk, assets: [] }],
+      },
       { ...d, provisional: false },
       { ...d, evaluation: "measured" },
       { ...d, verdictKey: "great" },
@@ -412,6 +445,32 @@ test("check-in records: the validators accept only the exact schemas", () => {
       assert.equal(validateDiagnosis(bad), null);
     // Unknown diagnosis keys are dropped, not carried.
     assert.deepEqual(validateDiagnosis({ ...d, injected: "x" }), d);
+    // A record written before Issue #4 (@1, engine prose) stays readable as is.
+    const v1 = {
+      ...d,
+      schema: "wall-doctor/diagnosis-result@1",
+      barriers: [
+        {
+          key: "C3:a.md",
+          id: "C3",
+          title: "a.md: 存在しないパス参照 1 件",
+          remediation: "human",
+        },
+      ],
+      unconfirmedTarget: [{ message: "ファイルを読めない", assets: ["x.md"] }],
+      verdictReasons: ["理由"],
+    };
+    assert.deepEqual(validateDiagnosis(v1), v1);
+    assert.deepEqual(parseCheckinRecord({ ...record, diagnosis: v1 }), {
+      ...record,
+      diagnosis: v1,
+    });
+    for (const bad of [
+      { ...v1, verdictReasons: [reasonOk] },
+      { ...v1, barriers: [{ key: "k", id: "C2", title: 1 }] },
+      { ...v1, unconfirmedTarget: [{ message: "m" }] },
+    ])
+      assert.equal(validateDiagnosis(bad), null);
     for (const bad of [
       { ...record, schema: "wall-doctor/checkin@2" },
       { ...record, source: "panel" },

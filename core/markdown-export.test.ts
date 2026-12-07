@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { readSnapshots } from "../scripts/generate-dashboard-data.ts";
 import { datasetOf } from "../scripts/treatment-record.ts";
+import { en } from "../ui/src/i18n/en.ts";
 import type { Dataset } from "../ui/src/data/types.ts";
 import type {
   LiveDiagnosis,
@@ -213,11 +214,12 @@ test("a conditional dataset says it has no measurement and keeps its labels", ()
 });
 
 test("App.tsx still shows each label the export repeats", () => {
-  // JSX text wraps across lines; compare with whitespace collapsed.
-  const src = readFileSync(
-    new URL("../ui/src/App.tsx", import.meta.url),
-    "utf8",
-  ).replace(/\s+/g, " ");
+  // JSX text wraps across lines; compare with whitespace collapsed. The page's
+  // English wording is App.tsx plus its English catalog (Issue #4).
+  const src = ["../ui/src/App.tsx", "../ui/src/i18n/en.ts"]
+    .map((f) => readFileSync(new URL(f, import.meta.url), "utf8"))
+    .join(" ")
+    .replace(/\s+/g, " ");
   for (const [k, s] of Object.entries({
     ...EXPORT_LABELS,
     ...LIVE_EXPORT_LABELS,
@@ -358,6 +360,7 @@ test("mdCode: leading or trailing spaces are padded so they render word for word
 
 function liveDiagnosis(over: Partial<LiveDiagnosis> = {}): LiveDiagnosis {
   return {
+    schema: "wall-doctor/diagnosis-result@2",
     target: "/repos/memo-app",
     targetName: "memo-app",
     verdictKey: "conditional",
@@ -376,30 +379,50 @@ function liveDiagnosis(over: Partial<LiveDiagnosis> = {}): LiveDiagnosis {
       {
         key: "C2:0",
         id: "C2",
-        title: "Steering file names a script that does not exist",
+        reason: {
+          code: "c2.node-mismatch",
+          params: {
+            scope: "steering",
+            claimed: "16",
+            actual: "engines.node = >=20",
+          },
+        },
         asset: ".kiro/steering/tech.md",
         remediation: "auto",
       },
       {
         key: "C2:1",
         id: "C2",
-        title: "README points to a removed doc",
-        asset: "README.md",
+        reason: {
+          code: "c2.module-mismatch",
+          params: { scope: "steering", claimed: "commonjs", actual: "esm" },
+        },
+        asset: ".kiro/steering/tech.md",
         remediation: "auto",
       },
       {
         key: "C3:0",
         id: "C3",
-        title: "Two steering files disagree on the test runner",
+        reason: {
+          code: "c3.missing-paths",
+          params: { file: ".kiro/steering/structure.md", count: 2 },
+        },
         remediation: "human",
       },
     ],
     unconfirmedTarget: [
-      { message: "No CI config found to confirm the build", assets: [] },
+      {
+        reason: { code: "unconfirmed.unreadable-file", params: {} },
+        assets: [".kiro/hooks/a.kiro.hook"],
+      },
     ],
     verdictReasons: [
-      "3 barriers remain (2 auto, 1 human)",
-      "1 target-specific item unconfirmed",
+      {
+        code: "verdict.conditional",
+        params: { total: 3, auto: 2, human: 1, unconfirmedTarget: 1 },
+      },
+      { code: "verdict.tool-unconfirmed", params: { count: 2 } },
+      { code: "verdict.provisional", params: {} },
     ],
     aidlc: { present: false, versions: [] },
     generatedAt: "2026-11-21T09:30:00Z",
@@ -446,11 +469,14 @@ const RELAYED_DX = liveDiagnosis({
     {
       key: "R3:0",
       id: "R3",
-      title: "Relayed barrier title",
+      reason: {
+        code: "r3.unresolved-markers",
+        params: { file: "relayed-barrier-file.md", count: 1 },
+      },
       remediation: "auto",
     },
   ],
-  verdictReasons: ["relayed reason text"],
+  verdictReasons: [{ code: "verdict.adoptable", params: {} }],
   generatedAt: "2026-11-21T11:11:11Z",
 });
 const LIVE_RELAYED = liveState({
@@ -468,19 +494,19 @@ const LIVE_RELAYED = liveState({
 const LIVE_SKIPPED = liveState({ ignoredDiagnoses: 2 });
 
 test("live snapshot: measured diagnosis with a measured treatment result", () => {
-  matchesSnapshot("live-measured", renderLiveEntryMarkdown(LIVE_MEASURED));
+  matchesSnapshot("live-measured", renderLiveEntryMarkdown(LIVE_MEASURED, en));
 });
 
 test("live snapshot: relayed (unverified) diagnosis and result", () => {
-  matchesSnapshot("live-relayed", renderLiveEntryMarkdown(LIVE_RELAYED));
+  matchesSnapshot("live-relayed", renderLiveEntryMarkdown(LIVE_RELAYED, en));
 });
 
 test("live snapshot: entry whose diagnosis lines were skipped", () => {
-  matchesSnapshot("live-skipped", renderLiveEntryMarkdown(LIVE_SKIPPED));
+  matchesSnapshot("live-skipped", renderLiveEntryMarkdown(LIVE_SKIPPED, en));
 });
 
 test("live entry keeps the provisional label, the baseline and the Measured (live) source", () => {
-  const md = renderLiveEntryMarkdown(LIVE_MEASURED);
+  const md = renderLiveEntryMarkdown(LIVE_MEASURED, en);
   for (const s of [
     `> **${EXPORT_LABELS.provisionalChip}.** ${EXPORT_LABELS.provisionalNote}`,
     `**! Conditional** · ${EXPORT_LABELS.provisionalChip}`,
@@ -489,8 +515,8 @@ test("live entry keeps the provisional label, the baseline and the Measured (liv
     `### ${TRUST_VIEW.live.label}: ${EXPORT_LABELS.liveVerified}`,
     "| C2 | 2 | 2 | 0 |",
     "| C3 | 1 | 0 | 1 |",
-    "- [ ] `C3` Two steering files disagree on the test runner",
-    "- [ ] No CI config found to confirm the build",
+    "- [ ] `C3` .kiro/steering/structure.md: 2 references to paths that do not exist",
+    "- [ ] The file cannot be read",
     LIVE_EXPORT_LABELS.noEvidence,
   ])
     assert.ok(md.includes(s), `missing verbatim: ${s}`);
@@ -501,7 +527,7 @@ test("live entry keeps the provisional label, the baseline and the Measured (liv
 });
 
 test("relayed live entry: no diagnosis or result values are exported", () => {
-  const md = renderLiveEntryMarkdown(LIVE_RELAYED);
+  const md = renderLiveEntryMarkdown(LIVE_RELAYED, en);
   assert.ok(md.includes(`## Diagnosis: ${TRUST_VIEW.relayed.label}`));
   assert.ok(md.includes(LIVE_EXPORT_LABELS.relayedDiagnosis));
   assert.ok(md.includes(TRUST_VIEW.relayed.meaning));
@@ -510,8 +536,8 @@ test("relayed live entry: no diagnosis or result values are exported", () => {
     EXPORT_LABELS.provisionalNote,
     "Adoptable",
     "relayed-secret-name",
-    "Relayed barrier title",
-    "relayed reason text",
+    "relayed-barrier-file",
+    en.reason["verdict.adoptable"],
     "2026-11-21T11:11:11Z",
     "2026-11-21T12:12:12Z",
     "relayed-copy-dir",
@@ -524,10 +550,13 @@ test("relayed live entry: no diagnosis or result values are exported", () => {
 });
 
 test("skipped diagnosis lines are counted next to a measured diagnosis too", () => {
-  const md = renderLiveEntryMarkdown({ ...LIVE_MEASURED, ignoredDiagnoses: 1 });
+  const md = renderLiveEntryMarkdown(
+    { ...LIVE_MEASURED, ignoredDiagnoses: 1 },
+    en,
+  );
   assert.ok(md.includes(`> 1 ${LIVE_EXPORT_LABELS.ignored}`));
   assert.ok(md.includes("**! Conditional**"));
-  const none = renderLiveEntryMarkdown(LIVE_SKIPPED);
+  const none = renderLiveEntryMarkdown(LIVE_SKIPPED, en);
   assert.ok(none.includes(LIVE_EXPORT_LABELS.waiting));
   assert.ok(none.includes(`> 2 ${LIVE_EXPORT_LABELS.ignored}`));
   assert.ok(!none.includes(EXPORT_LABELS.provisionalChip));
@@ -537,10 +566,30 @@ test("live entry: untrusted text cannot inject Markdown structure or links", () 
   const evil =
     "<img src=x onerror=alert(1)>\n# Injected | cell [link](http://x) @user #12";
   const dx = liveDiagnosis({
-    barriers: [{ key: "C2:0", id: "C2|x", title: evil, remediation: "auto" }],
+    barriers: [
+      {
+        key: "C2:0",
+        id: "C2|x",
+        reason: { code: "h4.mcp-command-missing", params: { server: evil } },
+        remediation: "auto",
+      },
+    ],
     barriersByKind: { "C2|x": 1 },
-    verdictReasons: [evil],
-    unconfirmedTarget: [{ message: evil, assets: ["a `b` c"] }],
+    verdictReasons: [
+      {
+        code: "verdict.rules-contradicted",
+        params: { files: [{ path: evil, count: 2 }] },
+      },
+    ],
+    unconfirmedTarget: [
+      {
+        reason: {
+          code: "unconfirmed.mcp-command-unverifiable",
+          params: { server: evil },
+        },
+        assets: ["a `b` c"],
+      },
+    ],
     baseline: { version: evil, harness: "kiro" },
   });
   const md = renderLiveEntryMarkdown(
@@ -549,6 +598,7 @@ test("live entry: untrusted text cannot inject Markdown structure or links", () 
       diagnosis: { index: 0, fromTool: true, diagnosis: dx },
       live: liveResult({ copyDir: "/tmp/a\r\nb|c" }),
     }),
+    en,
   );
   assert.doesNotMatch(md, /(?<!\\)<img/);
   assert.doesNotMatch(md, /(?<!\\)\[link\]/);
@@ -563,8 +613,8 @@ test("live entry: untrusted text cannot inject Markdown structure or links", () 
 
 test("live entry export is deterministic and names the file after patient and time", () => {
   assert.equal(
-    renderLiveEntryMarkdown(LIVE_MEASURED),
-    renderLiveEntryMarkdown(LIVE_MEASURED),
+    renderLiveEntryMarkdown(LIVE_MEASURED, en),
+    renderLiveEntryMarkdown(LIVE_MEASURED, en),
   );
   assert.equal(
     liveMarkdownFileName(LIVE_MEASURED),

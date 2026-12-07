@@ -20,6 +20,7 @@ import {
   type HistoryStats,
 } from "./gateway.ts";
 import { IMPORTS_DIR_NAME, NONCE, randomNonce } from "./imports-area.ts";
+import { SCAFFOLD_INPUTS, scaffoldHash } from "./scaffold.ts";
 import type { PendingImport } from "./live-import.ts";
 
 /** Must match core/import.ts IMPORT_LIST_MARKER / IMPORT_LIST_FAILED_MARKER / IMPORT_LIST_SCHEMA / PROJECT_NAME. */
@@ -65,6 +66,12 @@ export function buildListPrompt(appDir: string, nonce: string): string {
     "Rules: run no shell command other than this one, and no other tool either: do not read, grep or list anything yourself. Never push, open pull requests or issues, or send anything to any external service.",
   ].join("\n");
 }
+
+/** The listing brief's scaffold hash (scaffold.ts): buildListPrompt with placeholders. */
+export const listScaffoldHash = (): string =>
+  scaffoldHash([
+    buildListPrompt(SCAFFOLD_INPUTS.appDir, SCAFFOLD_INPUTS.nonce),
+  ]);
 
 /**
  * The checkout and nonce of a listing prompt this panel sent (buildListPrompt),
@@ -520,6 +527,11 @@ export interface ListState {
   slot?: string;
   /** The listing session was picked up again on mount. */
   rediscovered?: boolean;
+  /**
+   * The scaffold hash of the brief the session was started with (scaffold.ts);
+   * a picked-up session's brief matched the current template exactly.
+   */
+  scaffoldHash?: string;
   pending: PendingImport[];
   /** The newest list read from the host (kept while a new listing runs). */
   list?: ImportList;
@@ -778,6 +790,7 @@ export function createImportsList(
         bind(slot, {
           appDir: found.appDir,
           rediscovered: true,
+          scaffoldHash: listScaffoldHash(),
           pending: [],
           error: undefined,
         });
@@ -811,6 +824,7 @@ export function createImportsList(
         appDir: norm(appDir),
         slot: undefined,
         rediscovered: false,
+        scaffoldHash: listScaffoldHash(),
         pending: [],
         stats: undefined,
         error: undefined,

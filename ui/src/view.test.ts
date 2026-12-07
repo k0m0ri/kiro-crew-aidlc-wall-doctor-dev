@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DATASETS, EXPERIMENTS } from "./data/dashboard-data.ts";
 import type { LiveResult, TreatmentResult } from "./live-treatment.ts";
+import { en } from "./i18n/index.ts";
 import {
   ADOPTION_VERDICT_VIEW,
   DIRECTION_TONE,
@@ -638,7 +639,11 @@ test("App.tsx mounts the Harness observation section and renders every recorded 
   // Mounted once, outside the per-dataset block: the record is not a dataset.
   assert.ok(app.indexOf("<HarnessObservationSection") > app.indexOf("</div>"));
   const section = body("HarnessObservationSection");
-  assert.match(section, /title="Harness observation \(recorded experiment\)"/);
+  assert.match(section, /title=\{m\.section\.harness\.title\}/);
+  assert.equal(
+    en.section.harness.title,
+    "Harness observation (recorded experiment)",
+  );
   const future = section.replace(/\s+/g, " ");
   for (const w of [
     "Future work",

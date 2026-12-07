@@ -11,7 +11,13 @@
 // holds roughly 9-10K characters of the whole tool output.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,9 +83,12 @@ after(() => {
 /**
  * A real inbox of `perProject` records for each fixture project (with their
  * rules manifests, as recordCheckin captures them), every diagnosis carrying
- * `barriers` extra barriers. Kept until the end of the file.
+ * `barriers` extra barriers. Kept until the end of the file. With `v1`, each
+ * record is rewritten as the writer before Issue #4 stored it
+ * (diagnosis-result@1, engine prose instead of reasons): the records the
+ * device measured on 2026-12-02 were of that kind.
  */
-function inbox(perProject: number, barriers = 5) {
+function inbox(perProject: number, barriers = 5, v1 = false) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "wd-160-")));
   homes.push(base);
   const home = join(base, "wd");
@@ -92,19 +101,40 @@ function inbox(perProject: number, barriers = 5) {
       title: `steering claims a fact that the repository contradicts (${k})`,
       asset: ".kiro/steering/tech.md",
       remediation: "auto" as const,
+      reason: {
+        code: "c2.node-mismatch" as const,
+        params: { scope: "steering", claimed: String(k), actual: "22" },
+      },
     }));
-    recordCheckin(fx, {
+    const adoption = {
+      ...ev.adoption,
+      barriers: [...ev.adoption.barriers, ...extra],
+    };
+    const { file } = recordCheckin(fx, {
       home,
       importsDir: join(home, "wall-doctor-imports"),
       now: () => new Date(week(i)),
-      evaluate: () => ({
-        ...ev,
-        adoption: {
-          ...ev.adoption,
-          barriers: [...ev.adoption.barriers, ...extra],
-        },
-      }),
+      evaluate: () => ({ ...ev, adoption }),
     });
+    if (v1) {
+      const r = JSON.parse(readFileSync(file, "utf8"));
+      r.diagnosis = {
+        ...r.diagnosis,
+        schema: "wall-doctor/diagnosis-result@1",
+        barriers: adoption.barriers.map((b) => ({
+          key: b.key,
+          id: b.id,
+          title: b.title,
+          ...(b.asset !== undefined ? { asset: b.asset } : {}),
+          remediation: b.remediation,
+        })),
+        unconfirmedTarget: adoption.unconfirmed
+          .filter((u) => u.scope === "target")
+          .map((u) => ({ message: u.message, assets: u.assets })),
+        verdictReasons: adoption.verdict.reasons,
+      };
+      writeFileSync(file, `${JSON.stringify(r, null, 2)}\n`);
+    }
   };
   for (const name of PROJECTS)
     for (let i = 0; i < perProject; i++) record(name, i);
@@ -130,7 +160,7 @@ function inbox(perProject: number, barriers = 5) {
     },
   };
 }
-const DEVICE = inbox(2); // 3 projects x 2: the records on device
+const DEVICE = inbox(2, 5, true); // 3 projects x 2: the (@1) records on device
 const DESIGN = inbox(MAX_CHECKINS_PER_PROJECT); // 3 projects x 5: the design size
 
 const markerLines = (stdout: string) =>

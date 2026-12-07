@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { listScaffoldHash } from "./live-imports-list.ts";
 import { createGateway, GATEWAY_PATHS, type ApiClient } from "./gateway.ts";
 import {
   IMPORT_LIST_FAILED_MARKER,
@@ -126,6 +127,7 @@ async function started(opts?: Parameters<typeof fakeGateway>[0]) {
     () => NONCE_V,
   );
   await list.start(APP);
+  assert.equal(list.getState().scaffoldHash, listScaffoldHash());
   return { ...f, list };
 }
 

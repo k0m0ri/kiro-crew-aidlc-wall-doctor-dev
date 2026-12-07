@@ -49,6 +49,7 @@ import { EXPERIMENT_ID } from "./experiments.ts";
 import { isRulePath } from "./rules-manifest.ts";
 import type { ProbeEntry } from "./probes.ts";
 import { classifyExactNpm } from "./watch.ts";
+import { SCAFFOLD_HASH, SCAFFOLD_INPUTS, scaffoldHash } from "./scaffold.ts";
 
 // --- Constants ---------------------------------------------------------------
 
@@ -298,6 +299,41 @@ export function buildWorkerPrompt(
 /** What "Continue the task" sends into the same task session (at most MAX_RESUMES times, only on a click). */
 export function continuePrompt(copyDir: string): string {
   return `Continue the task where you stopped. Write files only inside ${copyDir}. When you have finished the task, reply "${WORKER_DONE_REPLY}" and stop.`;
+}
+
+/**
+ * The scaffold hash of a probe-run step (scaffold.ts). A runner step hashes its
+ * brief with placeholder fields; the task step hashes the worker brief (with
+ * and without guidance files) and the continue message, with a placeholder
+ * task text: the task itself is pinned by its own sha256.
+ */
+export function probeScaffoldHash(step: ProbeStep): string {
+  const I = SCAFFOLD_INPUTS;
+  if (step === "task")
+    return scaffoldHash([
+      buildWorkerPrompt(I.copyDir, I.harnessPaths, I.taskText),
+      buildWorkerPrompt(I.copyDir, [], I.taskText),
+      continuePrompt(I.copyDir),
+    ]);
+  const r: ProbeRequest =
+    step === "prepare"
+      ? {
+          kind: "prepare",
+          target: I.target,
+          experimentId: I.experimentId,
+          probeId: I.probeId,
+          copyDir: I.copyDir,
+        }
+      : step === "score"
+        ? {
+            kind: "score",
+            runId: I.runId,
+            session: "ended",
+            resumes: 0,
+            outsideScope: 0,
+          }
+        : { kind: "abandon", runId: I.runId };
+  return scaffoldHash([buildRunnerPrompt(I.appDir, r, I.nonce)]);
 }
 
 /** Tool identities of the worker's write tool (agents/probe-worker.json `write`; Kiro's older name fs_write). */
@@ -864,6 +900,11 @@ export interface SavedProbeRun {
   harnessPaths: string[] | null;
   harnessMatches: boolean | null;
   slots: Partial<Record<ProbeStep, string>>;
+  /**
+   * The scaffold hash of each step's brief, set with its slot (Issue #4;
+   * absent in records saved before it).
+   */
+  scaffolds?: Partial<Record<ProbeStep, string>>;
   /** The first send of the task prompt: the probe task's time limit counts from here. */
   taskSentAt: string | null;
   /** "Continue the task" clicks sent (at most MAX_RESUMES). */
@@ -978,6 +1019,21 @@ export function parseSavedProbeRun(raw: unknown): SavedProbeRun | null {
       return null;
     slotOut[k as ProbeStep] = v;
   }
+  let scaffolds: Partial<Record<ProbeStep, string>> | undefined;
+  if (o.scaffolds !== undefined) {
+    const sc = obj(o.scaffolds);
+    if (!sc) return null;
+    scaffolds = {};
+    for (const [k, v] of Object.entries(sc)) {
+      if (
+        !Object.hasOwn(PROBE_SLOT_PREFIX, k) ||
+        typeof v !== "string" ||
+        !SCAFFOLD_HASH.test(v)
+      )
+        return null;
+      scaffolds[k as ProbeStep] = v;
+    }
+  }
   const step = o.step as SavedProbeRun["step"];
   // A step past prepare needs the prepared run.
   if (step !== "prepare" && (o.runId === null || harnessPaths === null))
@@ -1050,6 +1106,7 @@ export function parseSavedProbeRun(raw: unknown): SavedProbeRun | null {
     harnessPaths,
     harnessMatches: o.harnessMatches as boolean | null,
     slots: slotOut,
+    ...(scaffolds ? { scaffolds } : {}),
     taskSentAt: o.taskSentAt as string | null,
     resumes: o.resumes,
     outsideRejected: [...(o.outsideRejected as string[])],
@@ -1722,7 +1779,11 @@ export function createProbeRun(opts: {
           const cur = state.saved;
           if (mine !== gen || !cur || cur.step !== step) return false;
           waitingSince = now().getTime();
-          save({ ...cur, slots: { ...cur.slots, [step]: slot } });
+          save({
+            ...cur,
+            slots: { ...cur.slots, [step]: slot },
+            scaffolds: { ...cur.scaffolds, [step]: probeScaffoldHash(step) },
+          });
           return true;
         },
       );
@@ -1914,6 +1975,7 @@ export function createProbeRun(opts: {
             save({
               ...s,
               slots: { ...s.slots, task: slot },
+              scaffolds: { ...s.scaffolds, task: probeScaffoldHash("task") },
               taskSentAt: now().toISOString(),
             });
             return true;
@@ -1928,8 +1990,14 @@ export function createProbeRun(opts: {
           cur.slots.task !== slot ||
           (e instanceof SendError && e.status !== undefined)
         ) {
-          const back = { ...cur, slots: { ...cur.slots }, taskSentAt: null };
+          const back = {
+            ...cur,
+            slots: { ...cur.slots },
+            scaffolds: { ...cur.scaffolds },
+            taskSentAt: null,
+          };
           delete back.slots.task;
+          delete back.scaffolds.task;
           save(back, {
             busy: false,
             error: `Task session not started: ${message(e)}. Nothing was sent; you can start it again.`,

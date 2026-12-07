@@ -18,6 +18,7 @@ import {
   pendingIdleHint,
 } from "./view.ts";
 import { HARNESS_OBSERVATION_TERMS, NO_FREEZE_LINE } from "./experiments.ts";
+import { en } from "./i18n/index.ts";
 import type { LiveDecision, LiveState } from "./live-treatment.ts";
 
 const app = () => readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
@@ -67,11 +68,18 @@ test("each remediation label says who removes the barrier, and how", () => {
 });
 
 test("every remediation and unconfirmed pill on the page carries its meaning", () => {
-  assert.match(fn("RemediationPill"), /title=\{v\.meaning\}/);
+  // The page's wording comes from its catalog (Issue #4); English is view.ts's.
+  assert.match(
+    fn("RemediationPill"),
+    /title=\{m\.remediation\[r\]\.meaning\}[\s\S]*\{m\.remediation\[r\]\.label\}/,
+  );
   assert.match(
     fn("UnconfirmedPill"),
-    /title=\{UNCONFIRMED_TARGET_MEANING\}[\s\S]*target-specific unconfirmed/,
+    /title=\{m\.unconfirmedPill\.meaning\}[\s\S]*\{m\.unconfirmedPill\.label\}/,
   );
+  assert.equal(en.unconfirmedPill.meaning, UNCONFIRMED_TARGET_MEANING);
+  assert.equal(en.unconfirmedPill.label, "target-specific unconfirmed");
+  assert.equal(en.remediation.auto.meaning, REMEDIATION_VIEW.auto.meaning);
   // No remediation label is rendered without the pill that explains it.
   assert.doesNotMatch(app(), /REMEDIATION_VIEW\[[^\]]+\]\.label/);
   for (const f of ["VerdictHero", "BarrierCard", "LiveDiagnosisHero"])
@@ -85,6 +93,7 @@ test("every remediation and unconfirmed pill on the page carries its meaning", (
 });
 
 test("the verdict says it is not Construction readiness, in both heroes", () => {
+  assert.equal(en.hero.constructionNote, CONSTRUCTION_NOTE);
   assert.equal(
     CONSTRUCTION_NOTE,
     "The verdict covers adopting AI-DLC only. Whether the project builds and its tests pass matters later, in AI-DLC's Construction phase, and is not part of the verdict.",
@@ -92,7 +101,7 @@ test("the verdict says it is not Construction readiness, in both heroes", () => 
   for (const f of ["VerdictHero", "LiveDiagnosisHero"])
     assert.match(
       fn(f),
-      /<Muted testId="construction-note">\s*\{CONSTRUCTION_NOTE\}/,
+      /<Muted testId="construction-note">\s*\{m\.hero\.constructionNote\}/,
       `${f} shows the Construction note`,
     );
   assert.match(
@@ -154,9 +163,10 @@ test("the Bot check-in and Live chips say where their record came from", () => {
 // --- Empty states name the next action ----------------------------------------
 
 test("first load: the dataset subtitle and the empty Bot results bar name the next step", () => {
-  assert.match(
-    top(),
-    /`Built-in dataset: can \$\{d\.targetName\} adopt AI-DLC\? To diagnose your own repository, open Live session\.`/,
+  assert.match(top(), /m\.header\.subtitleDataset\(d\.targetName\)/);
+  assert.equal(
+    en.header.subtitleDataset("x"),
+    "Built-in dataset: can x adopt AI-DLC? To diagnose your own repository, open Live session.",
   );
   const bar = flat(fn("BotResultsBar"));
   assert.match(
@@ -309,7 +319,11 @@ test("the Live panel says what is missing before Start, and the import result po
   );
   assert.match(
     flat(fn("PinnedRunCards")),
-    /s\.phase === "failed" && \( <Muted> To try again, use the same button again\./,
+    /s\.phase === "failed" && <Muted>\{m\.pinned\.retry\(title\)\}<\/Muted>/,
+  );
+  assert.match(
+    en.pinned.retry("Delete"),
+    /^To try again, use the same button again\./,
   );
 });
 

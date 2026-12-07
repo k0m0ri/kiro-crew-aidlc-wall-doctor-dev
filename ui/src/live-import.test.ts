@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { importScaffoldHash } from "./live-import.ts";
 import { createGateway, GATEWAY_PATHS, type ApiClient } from "./gateway.ts";
 import {
   IMPORT_FAILED_MARKER,
@@ -368,6 +369,7 @@ test("import success: approve runs the command and the imported path becomes a v
   });
   let s = f.imp.getState();
   assert.equal(s.phase, "waiting");
+  assert.equal(s.scaffoldHash, importScaffoldHash());
   assert.equal(s.pending.length, 1);
   assert.equal(s.pending[0]!.approvable, true);
   assert.deepEqual(f.executed, []);

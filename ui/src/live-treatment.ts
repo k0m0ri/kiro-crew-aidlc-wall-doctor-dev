@@ -17,7 +17,19 @@ import {
   type HistoryStats,
   type PendingApproval,
 } from "./gateway.ts";
-import type { AdoptionBarrier, AdoptionVerdictKey } from "./data/types.ts";
+import type { AdoptionVerdictKey } from "./data/types.ts";
+import { SCAFFOLD_HASH, SCAFFOLD_INPUTS, scaffoldHash } from "./scaffold.ts";
+import {
+  isBarrierReason,
+  isUnconfirmedReason,
+  isVerdictReason,
+  parseReasonIn,
+  recordedText,
+  type BarrierReason,
+  type ShownReason,
+  type UnconfirmedReason,
+  type VerdictReason,
+} from "../../core/reasons.ts";
 
 /** Who runs the session: the app's own agent (agents/diagnostician.json). */
 export const OPERATOR_LABEL = "wall-doctor diagnostician";
@@ -26,9 +38,11 @@ export const OPERATOR_LABEL = "wall-doctor diagnostician";
 export const RESULT_MARKER = "WALL_DOCTOR_RESULT";
 export const RESULT_SCHEMA = "wall-doctor/treatment-result@1";
 
-/** Must match core/treat-cli.ts DIAGNOSIS_MARKER / DIAGNOSIS_SCHEMA. */
+/** Must match core/treat-cli.ts DIAGNOSIS_MARKER / DIAGNOSIS_SCHEMA / DIAGNOSIS_SCHEMA_V1. */
 export const DIAGNOSIS_MARKER = "WALL_DOCTOR_DIAGNOSIS";
-export const DIAGNOSIS_SCHEMA = "wall-doctor/diagnosis-result@1";
+export const DIAGNOSIS_SCHEMA = "wall-doctor/diagnosis-result@2";
+/** Read only (Bot check-in records written before Issue #4); its prose is shown as recorded. */
+export const DIAGNOSIS_SCHEMA_V1 = "wall-doctor/diagnosis-result@1";
 
 export interface LiveConfig {
   /** Wall Doctor checkout on the Crew host (where `npm run treat` runs). */
@@ -126,6 +140,19 @@ export function buildPrompt(c: LiveConfig): string {
     "Rules: run no shell command other than these two. Never modify the patient repository. Never push, open pull requests or issues, or send anything to an external service.",
   ].join("\n");
 }
+
+/**
+ * The treatment brief's scaffold hash (scaffold.ts): buildPrompt rendered with
+ * placeholder paths, so it changes only when the brief's wording does.
+ */
+export const treatmentScaffoldHash = (): string =>
+  scaffoldHash([
+    buildPrompt({
+      appDir: SCAFFOLD_INPUTS.appDir,
+      target: SCAFFOLD_INPUTS.target,
+      copyDir: SCAFFOLD_INPUTS.copyDir,
+    }),
+  ]);
 
 /**
  * The paths of a prompt this panel sent (buildPrompt), or null for any other
@@ -355,8 +382,22 @@ export function findResults(rows: HistoryRow[]): FoundResult[] {
 
 // --- Diagnosis line ---------------------------------------------------------
 
-/** The adoption diagnosis a session printed (schema wall-doctor/diagnosis-result@1). */
+/** A barrier of a live diagnosis: its title is a reason, rendered at display time. */
+export interface LiveBarrier {
+  key: string;
+  id: string;
+  reason: ShownReason<BarrierReason>;
+  asset?: string;
+  remediation: "auto" | "human";
+}
+
+/**
+ * The adoption diagnosis a session printed (wall-doctor/diagnosis-result@2),
+ * or a Bot check-in record stored as @1 (its prose kept as recorded text).
+ */
 export interface LiveDiagnosis {
+  /** The schema the line used; @1 only for older stored records. */
+  schema: typeof DIAGNOSIS_SCHEMA | typeof DIAGNOSIS_SCHEMA_V1;
   target: string;
   targetName: string;
   verdictKey: AdoptionVerdictKey;
@@ -371,9 +412,12 @@ export interface LiveDiagnosis {
     unconfirmedTool: number;
   };
   barriersByKind: Record<string, number>;
-  barriers: AdoptionBarrier[];
-  unconfirmedTarget: { message: string; assets: string[] }[];
-  verdictReasons: string[];
+  barriers: LiveBarrier[];
+  unconfirmedTarget: {
+    reason: ShownReason<UnconfirmedReason>;
+    assets: string[];
+  }[];
+  verdictReasons: ShownReason<VerdictReason>[];
   aidlc: { present: boolean; versions: string[] };
   generatedAt: string;
 }
@@ -393,6 +437,8 @@ const VERDICT_KEYS = new Set<string>([
 ]);
 const isCount = (v: unknown): v is number =>
   typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isScaffoldHash = (v: unknown): v is string =>
+  typeof v === "string" && SCAFFOLD_HASH.test(v);
 const isStrs = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 const obj = (v: unknown): Record<string, unknown> | undefined =>
@@ -400,23 +446,62 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
     ? (v as Record<string, unknown>)
     : undefined;
 
-function barrierOf(v: unknown): AdoptionBarrier | null {
+/** A barrier of an @2 line (a known reason) or an @1 line (a title, kept as recorded text). */
+function barrierOf(v: unknown, v1: boolean): LiveBarrier | null {
   const b = obj(v);
   if (
     !b ||
     typeof b.key !== "string" ||
     typeof b.id !== "string" ||
-    typeof b.title !== "string" ||
     (b.asset !== undefined && typeof b.asset !== "string") ||
     (b.remediation !== "auto" && b.remediation !== "human")
   )
     return null;
+  const reason = v1
+    ? typeof b.title === "string"
+      ? recordedText(b.title)
+      : null
+    : parseReasonIn(b.reason, isBarrierReason);
+  if (!reason) return null;
   return {
     key: b.key,
     id: b.id,
-    title: b.title,
+    reason,
     ...(typeof b.asset === "string" ? { asset: b.asset } : {}),
     remediation: b.remediation,
+  };
+}
+
+/** The line's JSON object again (what a stored check-in record holds), in its own schema. */
+export function diagnosisJson(d: LiveDiagnosis): Record<string, unknown> {
+  const text = (r: ShownReason) =>
+    r.code === "recorded-text" ? r.params.text : r;
+  const v1 = d.schema === DIAGNOSIS_SCHEMA_V1;
+  return {
+    schema: d.schema,
+    target: d.target,
+    targetName: d.targetName,
+    verdictKey: d.verdictKey,
+    provisional: d.provisional,
+    evaluation: d.evaluation,
+    baseline: d.baseline,
+    counts: d.counts,
+    barriersByKind: d.barriersByKind,
+    barriers: d.barriers.map((b) => ({
+      key: b.key,
+      id: b.id,
+      ...(v1 ? { title: text(b.reason) } : { reason: b.reason }),
+      ...(b.asset !== undefined ? { asset: b.asset } : {}),
+      remediation: b.remediation,
+    })),
+    unconfirmedTarget: d.unconfirmedTarget.map((u) =>
+      v1
+        ? { message: text(u.reason), assets: u.assets }
+        : { reason: u.reason, assets: u.assets },
+    ),
+    verdictReasons: d.verdictReasons.map((r) => (v1 ? text(r) : r)),
+    aidlc: d.aidlc,
+    generatedAt: d.generatedAt,
   };
 }
 
@@ -428,7 +513,9 @@ export function hasDiagnosisMarker(line: string): boolean {
 /**
  * The diagnosis on one line, or null when the line has none or it does not
  * match the schema exactly (another schema version, a missing or mistyped
- * field, labels other than provisional/static).
+ * field, labels other than provisional/static, a reason code this page does
+ * not know or with other parameters). @1 lines (older check-in records) are
+ * read with their prose kept as recorded text.
  */
 export function parseDiagnosisLine(line: string): LiveDiagnosis | null {
   // Anchored: the CLI prints the marker at the start of its own line.
@@ -444,8 +531,9 @@ export function parseDiagnosisLine(line: string): LiveDiagnosis | null {
   const c = obj(j.counts);
   const byKind = obj(j.barriersByKind);
   const aidlc = obj(j.aidlc);
+  const v1 = j.schema === DIAGNOSIS_SCHEMA_V1;
   if (
-    j.schema !== DIAGNOSIS_SCHEMA ||
+    (!v1 && j.schema !== DIAGNOSIS_SCHEMA) ||
     typeof j.target !== "string" ||
     typeof j.targetName !== "string" ||
     typeof j.verdictKey !== "string" ||
@@ -463,22 +551,40 @@ export function parseDiagnosisLine(line: string): LiveDiagnosis | null {
     !Object.values(byKind).every(isCount) ||
     !Array.isArray(j.barriers) ||
     !Array.isArray(j.unconfirmedTarget) ||
-    !isStrs(j.verdictReasons) ||
+    !Array.isArray(j.verdictReasons) ||
     !aidlc ||
     typeof aidlc.present !== "boolean" ||
     !isStrs(aidlc.versions) ||
     typeof j.generatedAt !== "string"
   )
     return null;
-  const barriers = j.barriers.map(barrierOf);
+  const barriers = j.barriers.map((b) => barrierOf(b, v1));
   if (barriers.some((b) => b === null)) return null;
-  const unconfirmed: { message: string; assets: string[] }[] = [];
+  const unconfirmed: LiveDiagnosis["unconfirmedTarget"] = [];
   for (const u of j.unconfirmedTarget) {
     const o = obj(u);
-    if (!o || typeof o.message !== "string" || !isStrs(o.assets)) return null;
-    unconfirmed.push({ message: o.message, assets: o.assets });
+    const reason = !o
+      ? null
+      : v1
+        ? typeof o.message === "string"
+          ? recordedText(o.message)
+          : null
+        : parseReasonIn(o.reason, isUnconfirmedReason);
+    if (!o || !reason || !isStrs(o.assets)) return null;
+    unconfirmed.push({ reason, assets: o.assets });
+  }
+  const reasons: LiveDiagnosis["verdictReasons"] = [];
+  for (const r of j.verdictReasons) {
+    const reason = v1
+      ? typeof r === "string"
+        ? recordedText(r)
+        : null
+      : parseReasonIn(r, isVerdictReason);
+    if (!reason) return null;
+    reasons.push(reason);
   }
   return {
+    schema: v1 ? DIAGNOSIS_SCHEMA_V1 : DIAGNOSIS_SCHEMA,
     target: j.target,
     targetName: j.targetName,
     verdictKey: j.verdictKey as AdoptionVerdictKey,
@@ -493,9 +599,9 @@ export function parseDiagnosisLine(line: string): LiveDiagnosis | null {
       unconfirmedTool: c.unconfirmedTool as number,
     },
     barriersByKind: byKind as Record<string, number>,
-    barriers: barriers as AdoptionBarrier[],
+    barriers: barriers as LiveBarrier[],
     unconfirmedTarget: unconfirmed,
-    verdictReasons: j.verdictReasons,
+    verdictReasons: reasons,
     aidlc: { present: aidlc.present, versions: aidlc.versions },
     generatedAt: j.generatedAt,
   };
@@ -597,6 +703,12 @@ export interface LiveState {
   ignoredDiagnoses: number;
   /** When this page started the session (ISO). */
   startedAt?: string;
+  /**
+   * The scaffold hash of the brief the session was started with (scaffold.ts).
+   * Unknown (undefined) for a session picked up from the Gateway whose brief
+   * is not the current template's.
+   */
+  scaffoldHash?: string;
   /** True when the session was picked up again on mount (not started by this page instance). */
   reattached: boolean;
   /** Where it was picked up from: the saved record, or the Gateway's slot list and history. */
@@ -643,6 +755,8 @@ export interface SavedSession {
   config: LiveConfig;
   startedAt: string;
   decisions: LiveDecision[];
+  /** The brief's scaffold hash (absent in records saved before Issue #4). */
+  scaffoldHash?: string;
 }
 
 export interface SessionStore {
@@ -728,7 +842,16 @@ export function parseSavedSession(raw: unknown): SavedSession | null {
       at: x.at,
     });
   }
-  return { v: 1, slot: o.slot, config, startedAt: o.startedAt, decisions };
+  if (o.scaffoldHash !== undefined && !isScaffoldHash(o.scaffoldHash))
+    return null;
+  return {
+    v: 1,
+    slot: o.slot,
+    config,
+    startedAt: o.startedAt,
+    decisions,
+    ...(o.scaffoldHash !== undefined ? { scaffoldHash: o.scaffoldHash } : {}),
+  };
 }
 
 /** A store over a Web Storage object; every failure degrades to "nothing kept". */
@@ -953,6 +1076,7 @@ const SESSION_RESET = {
   relayedDiagnosis: undefined,
   ignoredDiagnoses: 0,
   startedAt: undefined,
+  scaffoldHash: undefined,
   reattached: false,
   reattachSource: undefined,
   stats: undefined,
@@ -991,6 +1115,9 @@ export function createLiveTreatment(
       config: state.config,
       startedAt: state.startedAt,
       decisions: state.decisions,
+      ...(state.scaffoldHash !== undefined
+        ? { scaffoldHash: state.scaffoldHash }
+        : {}),
     });
   };
 
@@ -1120,6 +1247,7 @@ export function createLiveTreatment(
         slot: s.slot,
         config: s.config,
         startedAt: s.startedAt,
+        scaffoldHash: s.scaffoldHash,
         decisions: s.decisions,
         reattached: true,
         reattachSource: "saved",
@@ -1135,15 +1263,22 @@ export function createLiveTreatment(
     for (const c of candidates.slice(0, 3)) {
       const rows = await gateway.readHistory(c.slot).catch(() => null);
       const config = rows ? configFromRows(rows) : null;
-      if (!config) continue;
+      if (!rows || !config) continue;
       // something else bound the panel meanwhile
       if (state.phase !== "idle") return;
       restored = new Set();
+      // The scaffold is known only when the session's brief is exactly the
+      // current template's (configFromRows reads the paths, not the wording).
+      const brief = buildPrompt(config).trim();
+      const current = rows.some(
+        (r) => r.role === "user" && r.content.trim() === brief,
+      );
       set({
         phase: "active",
         slot: c.slot,
         config,
         startedAt: new Date(c.ms > 0 ? c.ms : now().getTime()).toISOString(),
+        scaffoldHash: current ? treatmentScaffoldHash() : undefined,
         decisions: [],
         reattached: true,
         reattachSource: "gateway",
@@ -1191,6 +1326,7 @@ export function createLiveTreatment(
       /** This start is still the panel's current one (no Discard, no newer start). */
       const current = () => gen === startGen && phaseNow() === "starting";
       const at = now();
+      const scaffold = treatmentScaffoldHash();
       try {
         await gateway.startSession(
           `${LIVE_SLOT_PREFIX}${at.getTime()}`,
@@ -1205,7 +1341,12 @@ export function createLiveTreatment(
             }
             // Bound before the prompt is sent, so the panel follows the
             // session (status, approvals, saved record) from its first row.
-            set({ phase: "active", slot, startedAt: at.toISOString() });
+            set({
+              phase: "active",
+              slot,
+              startedAt: at.toISOString(),
+              scaffoldHash: scaffold,
+            });
             persist();
             return true;
           },
